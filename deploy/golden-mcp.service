@@ -1,0 +1,26 @@
+[Unit]
+Description=Golden on-demand upstream and MCP for Magpie
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=golden-mcp
+Group=golden-mcp
+WorkingDirectory=/opt/mcp_llm
+EnvironmentFile=-/opt/mcp_llm/private/host.env
+ExecStart=/opt/mcp_llm/venv/bin/python -B /opt/mcp_llm/mint_gateway.py
+Restart=on-failure
+RestartSec=8
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

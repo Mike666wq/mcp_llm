@@ -1,16 +1,29 @@
 # mcp_llm
 
-让本机和局域网 Agent 按需调用 Windows 上的 Golden Qwen4-35B-A3B。远端 Agent 用 SSH 执行一条固定的 Windows 命令，通过标准输入输出交换 MCP 消息。模型、配置和推理都留在模型机上。远端只需 SSH 客户端。
+让本机和局域网 Agent 按需调用 Windows 上的 Golden Qwen4-35B-A3B。局域网设备只连接 mint 的 Magpie。只有 mint 需要访问 Windows 的 SSH 密钥。
+
+## 已使用 Magpie 的设备
+
+直接选择 **`group/locl-qwen4`**。沿用现有网关凭据和 API 地址 `http://192.168.31.60:3425/v1`，连普通 OpenAI Chat 客户端也能自动唤醒模型。首次请求请预留加载时间，建议首包超时至少 120 秒。模型机需已开机、联网并运行 OpenSSH。默认空闲 15 分钟卸载模型，保留管理服务。
+
+需要让 Agent 显式查询、预热或委派任务时，添加 Streamable HTTP MCP，地址为 `http://192.168.31.60:3425/mcp/magpie/hub`，认证使用该设备的 Magpie Bearer 凭据。已有这个 Hub 的设备刷新工具列表即可。
+
+| 统一 Hub 工具 | 用法 |
+| --- | --- |
+| `golden__model_status` | 空参数，查看模型、可用内存、显存与倒计时，不加载模型 |
+| `golden__model_start` | 空参数，提前唤醒并等到就绪 |
+| `golden__model_chat` | 传 `prompt`，可选 `system`、`max_tokens`、`thinking`、`temperature`，经 Magpie 本地组调用 |
 
 ```text
-远端 Agent ── ssh -T ──► Windows OpenSSH ──► mcp.cmd ───┐
-本机 Agent ───────────────────────────────► ssh_stdio.py ├─► 本机管理器 ─► SlenderEngine ─► Golden
-                                                        └─ 127.0.0.1:8765   127.0.0.1:8090
+设备 → Magpie 普通 API → 本地专属组 → mint 代理 → 受限 SSH → Windows → Golden
+设备 → Magpie MCP Hub → Golden 工具 → 状态 / 预热 / 经 Magpie 委派推理
 ```
 
-首次连接只启动轻量管理器。`model_chat` 会启动或复用推理服务、加载指定预设、等到 `ready` 后再提交任务。默认空闲 15 分钟卸载模型，保留轻量服务。退出 Agent 不会要求模型继续常驻。没有注册开机启动项。
+普通请求沿用调用方身份。Hub 的 `model_chat` 使用专用的受限网关身份，推理用量会归到这个身份。给设备授权时同时检查 MCP 工具权限。远端不开放修改全局参数、重启和卸载工具。本机管理仍提供下方六个工具。参见 [部署、验收和回滚](deploy/README.md)。
 
-## 远端 Agent 接入
+## 可选的独立 SSH 直连模式
+
+以下用于未部署 Magpie 的环境，需要另外授权的 SSH 登录账号。mint 的受限密钥只允许固定转发协议，不能用于此模式。
 
 1. 在模型机完成下方安装。Windows OpenSSH Server 需要已运行，SSH 登录用户需有权使用该机器上的模型、预设、运行目录和 GPU。
 2. 在运行 Agent 的机器上配置 SSH 主机别名。把下面的内容加到该用户的 `~/.ssh/config`，替换地址和账号。
@@ -90,7 +103,7 @@ python -m venv .venv
 
 MCP 管理器仅绑定 `127.0.0.1:8765`，本地桥读取 `.runtime/token` 进行认证。SSH 客户端无需这个文件。`.runtime/` 包含本机令牌、配置和必要时生成的 UTF-8 预设副本，均已排除在 Git 之外。不要共享该目录。
 
-**现有 Magpie 连接**　MCP 复用已经运行的 8090 服务，保持其原监听地址。已有的 `0.0.0.0:8090` 仍可被局域网直接访问，SSH 只保护 MCP 这条链路。由 MCP 全新启动的引擎默认仅允许本机访问。若要继续通过局域网直连 Magpie，可在可信网络中按原方式启动引擎并限制防火墙来源，或在模型机显式配置 `GOLDEN_BIND=0.0.0.0`。模型卸载后，单独请求旧 8090 地址不会触发 MCP 唤醒。先调用 `model_start` 或直接使用 `model_chat`。
+**使用 mint 时**，状态查询、预热、推理数据均经过受限 SSH。Windows 上的 8090 与 8765 保持仅本机监听即可。旧的手动启动脚本若绑定了 `0.0.0.0`，管理器复用时会保留该地址。直接访问 8090 会绕过唤醒流程。`win_bridge.py` 固定使用本机 8090 和 8765，以下端口覆盖选项仅适用于独立运行。
 
 以下变量需在管理器进程的环境中生效。自定义设置可在本机 PowerShell 设置环境变量后运行 `start.cmd`。已启动的管理器不会重读环境变量。
 
