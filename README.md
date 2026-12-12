@@ -1,133 +1,239 @@
 # mcp_llm
 
-让本机和局域网 Agent 按需调用 Windows 上的 Golden Qwen4-35B-A3B。局域网设备只连接 mint 的 Magpie。只有 mint 需要访问 Windows 的 SSH 密钥。
+**发起请求时加载 Golden Qwen4，空闲 15 分钟后自动释放内存和显存。** 普通客户端通过 Magpie 调用 OpenAI Chat API，Agent 还可以通过 MCP 查询状态、预热模型或委派任务。局域网设备沿用各自的网关凭据，只有网关主机需要 SSH 密钥。
 
-## 已使用 Magpie 的设备
+[快速接入](#快速接入) · [请求流程](#请求流程) · [空闲回收](#空闲回收) · [本机安装](#本机安装) · [网关部署与回滚](deploy/README.md) · [MIT 许可证](LICENSE)
 
-直接选择 **`group/locl-qwen4`**。沿用现有网关凭据和 API 地址 `http://192.168.31.60:3425/v1`，连普通 OpenAI Chat 客户端也能自动唤醒模型。首次请求请预留加载时间，建议首包超时至少 120 秒。模型机需已开机、联网并运行 OpenSSH。默认空闲 15 分钟卸载模型，保留管理服务。
+![普通客户端与 Agent 通过 Magpie 访问 Windows 上的 Golden Qwen4，只有 mint 持有受限 SSH 密钥](docs/diagrams/architecture.svg)
 
-需要让 Agent 显式查询、预热或委派任务时，添加 Streamable HTTP MCP，地址为 `http://192.168.31.60:3425/mcp/magpie/hub`，认证使用该设备的 Magpie Bearer 凭据。已有这个 Hub 的设备刷新工具列表即可。
+当前版本适配 **Golden Qwen4-35B-A3B + SlenderEngine**。示例部署中，Linux Mint 主机 `mint` 运行 [Magpie](https://github.com/yetone/magpie) 和转发服务，Windows 主机负责推理。只有一台 Windows 电脑时，也可以单独使用本机 MCP。
 
-| 统一 Hub 工具 | 用法 |
+> **启动范围**　项目可以启动推理进程、装载和卸载模型。Windows 电脑需要处于开机、唤醒状态。远程调用还需要网络和 OpenSSH 服务可用。
+
+## 快速接入
+
+| 你的使用场景 | 从这里开始 |
 | --- | --- |
-| `golden__model_status` | 空参数，查看模型、可用内存、显存与倒计时，不加载模型 |
-| `golden__model_start` | 空参数，提前唤醒并等到就绪 |
-| `golden__model_chat` | 传 `prompt`，可选 `system`、`max_tokens`、`thinking`、`temperature`，经 Magpie 本地组调用 |
+| 已有 Magpie，希望在聊天或自动化任务中调用 Golden | 选择 `group/locl-qwen4`，无需安装 MCP 客户端 |
+| 希望 Agent 自己查看资源、预热或委派任务 | [连接 MCP Hub](#连接-mcp-hub) |
+| 只在 Windows 模型机上使用 | [安装本机管理器](#本机安装)，不需要 Magpie 和 SSH |
+| 第一次搭建共享服务 | 先验证本机问答，再按 [网关部署指南](deploy/README.md) 配置 mint |
 
-```text
-设备 → Magpie 普通 API → 本地专属组 → mint 代理 → 受限 SSH → Windows → Golden
-设备 → Magpie MCP Hub → Golden 工具 → 状态 / 预热 / 经 Magpie 委派推理
+### 发送第一条请求
+
+下面的示例假设网关已经接好 Golden。`192.168.31.60` 是示例网关地址，请按实际环境替换。`group/locl-qwen4` 是这套部署中已存在的组名，拼写与配置保持一致。
+
+在 Bash 中使用客户端已有的 `MAGPIE_API_KEY` 环境变量。不要把凭据写进仓库。
+
+```bash
+export MAGPIE_BASE_URL="http://192.168.31.60:3425/v1"
+curl --fail-with-body --no-buffer --max-time 300 \
+  "$MAGPIE_BASE_URL/chat/completions" \
+  -H "Authorization: Bearer $MAGPIE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "group/locl-qwen4",
+    "messages": [{"role": "user", "content": "只返回数字，38 加 59 等于几？"}],
+    "chat_template_kwargs": {"enable_thinking": false},
+    "temperature": 0,
+    "max_tokens": 128,
+    "stream": true
+  }'
 ```
 
-普通请求沿用调用方身份。Hub 的 `model_chat` 使用专用的受限网关身份，推理用量会归到这个身份。给设备授权时同时检查 MCP 工具权限。远端不开放修改全局参数、重启和卸载工具。本机管理仍提供下方六个工具。参见 [部署、验收和回滚](deploy/README.md)。
+预期在流式响应的 `delta.content` 中读到 `97`，最后收到 `data: [DONE]`。想一次拿到完整 JSON，可将 `stream` 改为 `false`，读取 `choices[0].message.content`。首次加载可能需要几十秒，建议客户端至少为首个响应预留 120 秒。
 
-## 可选的独立 SSH 直连模式
+### 连接 MCP Hub
 
-以下用于未部署 Magpie 的环境，需要另外授权的 SSH 登录账号。mint 的受限密钥只允许固定转发协议，不能用于此模式。
+在 Agent 中添加 **Streamable HTTP** 类型的 MCP 服务，地址填 `http://192.168.31.60:3425/mcp/magpie/hub`，使用该设备的 Magpie Bearer 凭据。Hub 地址不带 `/v1`。已经连接 Hub 的客户端刷新工具列表即可。
 
-1. 在模型机完成下方安装。Windows OpenSSH Server 需要已运行，SSH 登录用户需有权使用该机器上的模型、预设、运行目录和 GPU。
-2. 在运行 Agent 的机器上配置 SSH 主机别名。把下面的内容加到该用户的 `~/.ssh/config`，替换地址和账号。
+| 工具 | 什么时候用 | 产生的操作 |
+| --- | --- | --- |
+| `golden__model_status` | 想知道模型是否已加载、机器还有多少内存 | 返回状态、资源与空闲倒计时，不加载模型 |
+| `golden__model_start` | 已知马上要跑一批任务 | 预先加载并等待就绪，已加载时刷新计时 |
+| `golden__model_chat` | 主 Agent 希望把一项文本任务交给 Golden | 使用专用调用身份，经 Magpie 本地组推理并返回回答和用量 |
 
-   ```sshconfig
-   Host golden-pc
-       HostName 192.168.31.200
-       User YOUR_WINDOWS_USER
-       Port 22
-   ```
-
-3. 用可信渠道核对服务器主机指纹，并配置经授权的 SSH 公钥或已有的 SSH agent。先运行 `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes golden-pc whoami`。这条命令必须无需交互就能显示预期的 Windows 账号。遇到 `Permission denied` 时先检查账号和该客户端的公钥授权。项目不改 SSH 登录策略，也不分发密钥。
-4. 将 [SSH 配置示例](examples/ssh.json) 中的 `golden` 项合并到客户端的 `mcpServers`。如果已有 SSH 主机别名，可直接替换 `golden-pc`。
-
-   ```json
-   {
-     "mcpServers": {
-       "golden": {
-         "command": "ssh",
-         "args": ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "golden-pc", "D:\\LLM\\mcp_llm\\mcp.cmd"]
-       }
-     }
-   }
-   ```
-
-5. 在 Agent 里刷新 MCP，先调用 `model_status`，再用 `model_chat` 做一次简短问答。将工具超时设为能覆盖加载和生成的值，长任务可设 950 秒。不要分配伪终端，不要让登录脚本往标准输出写欢迎语。单独运行 `mcp.cmd` 时，它会等待 MCP 消息。
-
-只给可信 Agent 配置这种 SSH 访问。普通 SSH 账号可能同时拥有系统命令权限，MCP 提供的六个工具不会限制账号本身的权限。需要限制范围时，可由管理员设置专门的 SSH 账号或受限命令，仅允许执行 `mcp.cmd`，并限制转发。此时用 MCP 初始化代替 `whoami` 验证。不要在客户端 JSON 写入密码或私钥内容。
-
-## 模型机安装与本机 Agent
-
-已适配 Windows、Python 3.11+ 和 Golden Qwen4 的 SlenderEngine。需要已有可用的引擎、GGUF、CUDA 环境和 `golden_qwen4_8gb` 预设。项目不下载模型。首次在 Windows PowerShell 中运行以下命令。
-
-```powershell
-Set-Location D:\LLM\mcp_llm
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe check.py
-```
-
-本机 Agent 直接合并 [本机配置](examples/local.json)，无需 SSH。使用真实客户端的 stdio 入口时，若管理器尚未运行，`ssh_stdio.py` 会请求 Windows 通过本地 CIM 启动同一用户的独立 `pythonw.exe` 进程。只在模型机执行固定文件，不接收客户端传入的路径、命令或引擎启动参数。无需远程 WMI 端口。若登录账号无权创建此进程，可先在模型机运行 `start.cmd`，保留其窗口。排查启动问题可查看 `.runtime/manager.log`。
-
-### 给主 Agent 的调用示例
-
-> 把下面这段日志交给 Golden 子模型分析，只返回三个最可能原因。调用 `model_chat`，如果 `truncated` 为真就增加预算后重试。任务结束后让模型按空闲策略回收。
-
-`model_chat` 的参数示例如下。
+例如，主 Agent 可以调用 `golden__model_chat`，把采样参数直接放在顶层。
 
 ```json
 {
-  "prompt": "从这些日志中提取出错时间、服务和原因。日志内容……",
-  "system": "只输出 JSON 数组。",
-  "options": {"temperature": 0.1, "max_tokens": 1024, "thinking": false}
+  "prompt": "从日志中提取失败服务和原因。14:05 worker 连接数据库超时。",
+  "system": "只返回包含 service 和 reason 的 JSON 对象。",
+  "temperature": 0.1,
+  "max_tokens": 512,
+  "thinking": false
 }
 ```
 
-可选 `history` 为按时间排序的 `user`、`assistant` 文本消息列表。每次传入需要保留的历史。子模型返回 `answer`、`model`、`usage`、`finish_reason` 和 `truncated`，主 Agent 决定后续操作。该工具不会自行执行模型输出的代码或工具指令。
+主 Agent 读取 `answer`，并检查 `truncated` 和 `finish_reason`。如果链路需要继续执行工具，主 Agent 负责校验参数、执行动作和回填结果。`model_chat` 本身只返回文本。
 
-## 工具与调度
+> **授权与用量**　普通 API 记在发起设备名下。Hub 委派推理记在受限身份 `golden-submodel` 名下。向设备开放 `golden__model_chat` 也会授予它使用这条推理通道的能力。管理员需要同时检查模型权限和 MCP 工具权限。
 
-| 工具 | 行为 |
+## 请求流程
+
+![普通 API 的三种处理路径。离线时启动引擎，已卸载时重新加载，就绪时直接复用，确认模型正确后才提交推理](docs/diagrams/request.svg)
+
+1. **选择上游。** Magpie 将 `group/locl-qwen4` 路由到唯一成员 `asus-qwen4/Qwen4-35B-A3B`。示例部署没有配置云端回退。
+2. **等待就绪。** [mint 代理](mint_gateway.py) 通过受限 SSH 把请求交给 [Windows 入口](win_bridge.py)。管理器根据状态启动进程、激活预设或复用模型。并发请求共享同一把启动锁。
+3. **返回结果。** 管理器确认 `ready`、`loaded=true`、模型与预设匹配后，入口才向本机引擎提交推理。流式数据逐块返回。SSH 失败、模型不匹配或等待超时都会向调用方返回错误。
+
+**Hub 的三条路径有何区别？** `status` 只读状态，`start` 在就绪后结束，`chat` 会向 Magpie 发起一次普通推理请求。因此直接发 Chat 请求或委派任务时都可以省去预热步骤。
+
+## 空闲回收
+
+![管理器每 5 秒检查活动。持续空闲满 15 分钟并复核后卸载模型，下次推理时重新加载](docs/diagrams/idle.svg)
+
+- **何时接管**　首次成功启动、预热或按需调用后，管理器开始计时。只查询状态不会接管手动加载的模型。
+- **何时延期**　本机 MCP 有排队任务、引擎正在推理或累计请求数发生变化时，管理器会保留模型。监控失败时推迟卸载。管理器看不到上游网关中尚未到达引擎的排队请求，空闲复核与卸载之间仍有短暂竞态。
+- **释放什么**　卸载后模型状态为 `unloaded`，轻量管理器和引擎 HTTP 服务仍可响应。关闭 Agent 不影响独立管理器的计时；关闭管理器本身则会停止自动回收。
+- **如何调整**　在本机调用 `model_configure`，传入 `{"idle_seconds":300}` 可以改为 5 分钟。可用范围为 30～86400 秒，`0` 关闭自动回收。远端 Hub 不提供此管理权限。
+
+### 实测样本
+
+以下数据来自 2026-12-12 的一次局域网部署，包含网络、启动和排队耗时。不同设备、提示词和内存压力会影响结果。
+
+| 测试 | 观察结果 |
 | --- | --- |
-| `model_status` | 不唤醒模型，查看加载状态、活跃与排队请求、空闲倒计时、系统可用内存、引擎提供的 GPU 指标和当前设置 |
-| `model_start` | 按需启动与预热，已就绪时复用并刷新空闲计时 |
-| `model_chat` | 一步完成唤醒、等待、文本推理和结果返回，`options` 仅本次生效 |
-| `model_configure` | 无参数时查询，有参数时持久化共享默认值。`reset=true` 恢复默认值后再应用传入项 |
-| `model_stop` | 空闲时卸载模型，释放推理进程的内存和显存。保留管理器与推理 HTTP 服务 |
-| `model_restart` | 先卸载再加载预设，返回就绪状态 |
+| 引擎离线时直接发送流式请求 | 38.00 秒收到首个正文块，38.16 秒结束 |
+| 模型已加载时发送短问答 | 1.57 秒完成 |
+| 自动卸载后同时发送两个请求 | 非流式 35.00 秒、流式 36.44 秒，均返回正确答案 |
+| 空闲窗口临时改为 30 秒 | 36.3 秒时观察到卸载，系统可用内存从 3,645 增至 23,074 MiB |
 
-例如，`model_configure` 传入 `{"idle_seconds":300,"options":{"temperature":0.2,"max_tokens":4096}}` 将空闲窗口设为 5 分钟。`idle_seconds` 支持 30～86400 秒，设为 0 禁用自动卸载。采样默认值为 `temperature=0.3`（0～2）、`top_p=0.95`（大于 0 且不超过 1）、`top_k=40`（0～512）、`max_tokens=2048`（1～16384）、`thinking=false`。这些参数只影响 MCP 发起的请求，不改模型权重、原始预设或 Magpie 的默认参数。
+两个请求同时到达的样本各自包含一次冷加载，耗时差异不足以单独证明排队顺序。示例 provider 的 `maxConcurrency=1` 会限制同时上游的请求数。完整测试条件、工具调用验证与故障记录见 [实机验收](deploy/README.md#2026-12-12-实机验收)。
 
-- 共享管理器串行处理 `model_chat`，在执行与等待的任务合计上限为 8。只查看状态不会接管手动启动的模型。首次成功 `model_start`、`model_restart` 或 `model_chat` 就绪后开始自动管理。
-- 每 5 秒检查活动。队列中有任务时不会自动卸载。引擎活动数、累计请求变化也会顺延计时，覆盖直接访问同一引擎的请求。监控失败推迟卸载。对于绕过管理器直连的请求，最后检查与引擎执行卸载之间仍有竞态，长任务建议统一经过 MCP。
-- 管理器关闭后不会自动计时，下一次连接将重新启动管理器。`model_stop` 只操作经核对的 Golden 模型，不杀其他 Python 进程。返回的 `resident_mib` 是引擎驻留指标，整卡用量看 `gpu_used_mib`。
+## 本机安装
 
-## 网络与引擎设置
+### 前置条件
 
-MCP 管理器仅绑定 `127.0.0.1:8765`，本地桥读取 `.runtime/token` 进行认证。SSH 客户端无需这个文件。`.runtime/` 包含本机令牌、配置和必要时生成的 UTF-8 预设副本，均已排除在 Git 之外。不要共享该目录。
+- Windows、Python 3.11+、可用的 CUDA 环境和已构建的 SlenderEngine。
+- 已在模型机上准备好 `Golden-Qwen4-35B-A3B-8GB-Q4.gguf` 和 `golden_qwen4_8gb` 预设。项目不附带模型权重，也不自动下载安装引擎。模型部署和调优背景见 [local-llm-lab](https://github.com/Mike666wq/local-llm-lab)。
+- 默认目录如下。如果已有仓库，直接在项目目录运行安装与验证命令。
 
-**使用 mint 时**，状态查询、预热、推理数据均经过受限 SSH。Windows 上的 8090 与 8765 保持仅本机监听即可。旧的手动启动脚本若绑定了 `0.0.0.0`，管理器复用时会保留该地址。直接访问 8090 会绕过唤醒流程。`win_bridge.py` 固定使用本机 8090 和 8765，以下端口覆盖选项仅适用于独立运行。
+```text
+D:\LLM\
+├── Golden-Qwen4-8GB\
+│   ├── Golden-Qwen4-35B-A3B-8GB-Q4.gguf
+│   └── SlenderEngine\
+│       ├── server\
+│       └── build\
+└── mcp_llm\
+```
 
-以下变量需在管理器进程的环境中生效。自定义设置可在本机 PowerShell 设置环境变量后运行 `start.cmd`。已启动的管理器不会重读环境变量。
+### 安装与首次验证
 
-| 变量 | 默认值 |
-| --- | --- |
-| `GOLDEN_ENGINE_DIR` | 仓库上一级的 `Golden-Qwen4-8GB\SlenderEngine` |
-| `GOLDEN_PYTHON` | `D:\python\python.exe`，使用原引擎环境，独立于 MCP 的 `.venv` |
-| `GOLDEN_PRESETS_FILE` | `%LOCALAPPDATA%\golden-qwen4-8gb\presets\golden_qwen4_8gb_port8090.json`，默认文件名随端口变化 |
-| `GOLDEN_CUDA_BIN` | `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\bin` |
-| `GOLDEN_PORT` / `GOLDEN_BIND` | `8090` / `127.0.0.1` |
-| `GOLDEN_START_TIMEOUT` | `300` 秒，单次生成读取超时 600 秒 |
-
-## 验证
+在 Windows PowerShell 中执行以下命令。`check.py` 会启动或连接轻量管理器，`--chat` 才会真正调用模型。
 
 ```powershell
-# 只发现工具和查看状态
+Set-Location D:\LLM
+git clone https://github.com/Mike666wq/mcp_llm.git
+Set-Location .\mcp_llm
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe check.py
-# 真实问答，会按需加载模型
 .\.venv\Scripts\python.exe check.py --chat
-# 先卸载，再调用子模型验证自动重载，请在无其他任务时运行
-.\.venv\Scripts\python.exe check.py --cycle
-# 在装有本项目客户端依赖的另一台主机上验证 SSH 全链路
-python check.py --ssh golden-pc --chat
-# 本地测试使用模拟引擎和隔离回环端口，无需加载模型
+```
+
+看到六个工具，随后问答返回 `85` 且 `truncated=false`，即完成本机验证。把 [本机配置](examples/local.json) 中的 `golden` 项合并到客户端的 `mcpServers`。若安装路径不同，请同步修改配置中的绝对路径。
+
+[stdio 入口](ssh_stdio.py) 会通过 Windows 本地 CIM 启动独立管理器，无需开通远程 WMI。若当前账号无法创建进程，可运行 `start.cmd` 并保留窗口。启动日志位于 `.runtime/manager.log`。
+
+### 本机管理工具
+
+| 工具 | 操作 |
+| --- | --- |
+| `model_status` | 查询状态、活动请求、排队数、可用内存、显存指标及空闲倒计时 |
+| `model_start` | 启动或复用 Golden，等到就绪 |
+| `model_chat` | 自动唤醒并委派文本任务，支持 `system`、`history` 和单次 `options` |
+| `model_configure` | 空参数查询，传参后持久化。`reset=true` 先恢复默认值，再应用传入项 |
+| `model_stop` | 空闲时卸载模型，保留轻量服务 |
+| `model_restart` | 卸载并重新加载预设，等待就绪 |
+
+本机 `model_chat` 将生成参数放在 `options` 中。可选 `history` 是按时间排列的 `user` 和 `assistant` 文本消息，需由主 Agent 提供。单次参数不会覆盖共享默认值。
+
+```json
+{
+  "prompt": "用一句话概括上面的讨论。",
+  "history": [
+    {"role": "user", "content": "模型空闲多久释放？"},
+    {"role": "assistant", "content": "当前设置为 15 分钟。"}
+  ],
+  "options": {"temperature": 0.1, "max_tokens": 256, "thinking": false}
+}
+```
+
+<details>
+<summary>本机采样默认值与引擎环境变量</summary>
+
+本机 `model_configure` 支持 `options` 和 `idle_seconds`。采样默认值只用于本机 `model_chat`，普通 API 和 Hub 调用分别使用各自提交的参数。空闲策略作用于同一台模型机上的受管模型。
+
+| 参数 | 默认值 | 可用范围 |
+| --- | --- | --- |
+| `temperature` | `0.3` | 0～2 |
+| `top_p` | `0.95` | 大于 0 且不超过 1 |
+| `top_k` | `40` | 0～512 |
+| `max_tokens` | `2048` | 1～16384 |
+| `thinking` | `false` | `true` 或 `false` |
+
+以下变量在管理器启动时读取。需要自定义环境时，在同一个 PowerShell 窗口中设置后运行 `start.cmd`。已运行的管理器需要重新启动才能读取新值。
+
+| 变量 | 默认值或用途 |
+| --- | --- |
+| `GOLDEN_ENGINE_DIR` | 仓库上一级的 `Golden-Qwen4-8GB\SlenderEngine` |
+| `GOLDEN_PYTHON` | `D:\python\python.exe`，指向原引擎的解释器，独立于 MCP 的 `.venv` |
+| `GOLDEN_PRESETS_FILE` | `%LOCALAPPDATA%\golden-qwen4-8gb\presets\golden_qwen4_8gb_port8090.json`，默认文件名随端口变化 |
+| `GOLDEN_CUDA_BIN` | `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\bin` |
+| `GOLDEN_PORT` / `GOLDEN_BIND` | `8090` / `127.0.0.1`。mint 转发入口固定使用本机 8090 和管理器 8765 |
+| `GOLDEN_START_TIMEOUT` | `300` 秒。本机 `model_chat` 的推理读取超时为 600 秒 |
+
+</details>
+
+<details>
+<summary>没有 Magpie 时，通过独立 SSH 账号直连</summary>
+
+仅在需要直连本机六个工具时使用。此模式需要独立授权的 Windows SSH 账号。mint 的受限密钥只能运行固定转发协议，无法执行 `mcp.cmd`。
+
+在 Agent 所在设备的 `~/.ssh/config` 中设置别名，并按实际机器替换以下地址和用户名。
+
+```sshconfig
+Host golden-pc
+    HostName 192.168.31.200
+    User YOUR_WINDOWS_USER
+    Port 22
+```
+
+核对主机指纹并配置授权后，将 [SSH 示例](examples/ssh.json) 合并到客户端。`ssh -T` 在 Windows 上执行 `D:\LLM\mcp_llm\mcp.cmd`，通过标准输入输出交换 MCP 消息。不要分配伪终端或向标准输出写入登录欢迎语。长任务可将工具超时调到 950 秒。
+
+在安装了客户端依赖的机器上运行 `python check.py --ssh golden-pc --chat` 验证链路。普通 SSH 账号可能拥有额外的系统权限，仅授权可信客户端。不要将私钥或密码写入客户端 JSON。
+
+</details>
+
+## 排查与验证
+
+| 现象 | 优先检查 |
+| --- | --- |
+| Hub 可以连接，工具列表为空 | 检查 Library 的 MCP Router 开关、`golden` 条目和当前调用方的 MCP 权限 |
+| 第一次请求超时，第二次成功 | 给首包留出加载时间，也可先调用 `golden__model_start`。检查 Windows 是否唤醒及 SSH 是否可达 |
+| 本机能调用，网关请求报错 | 检查 mint 的 `golden-mcp` 服务和模型组唯一成员。直接访问 Windows 的 8090 会绕过自动启动 |
+| 没有按时卸载 | 查看 `managed`、`mcp_pending`、`active` 和 `idle_remaining_seconds`，确认 `idle_seconds` 大于 0 |
+| 回复被截断或没有可见文本 | 检查 `finish_reason`，增加 `max_tokens` 或关闭 `thinking` |
+
+本机自动化测试使用模拟引擎和隔离回环端口。`--cycle` 会卸载并重载真实模型，请在没有其他任务时单独执行。
+
+```powershell
 .\.venv\Scripts\python.exe -m pip install pytest
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe check.py --cycle
 ```
+
+## 适用范围与安全
+
+- 网关实测覆盖 Chat Completions 的文本、流式输出和函数工具回填。Completions、Responses、Messages 目前只验证了离线转发。SSH 桥单条消息上限 20 MiB，不转发图片、文件或外部资源引用。
+- 本机 `model_chat` 串行执行，执行与等待合计最多 8 项。管理器无法看到所有上游排队任务，手动卸载前请确认其他设备没有任务等待执行。
+- Windows 的管理器与新启动的引擎默认仅监听回环地址。复用旧服务时会保留原监听地址。示例 HTTP 地址限可信局域网使用，跨不可信网络请使用 HTTPS 或可信 VPN。
+- `.runtime/` 和 `private/` 存放本机配置与凭据，已排除在 Git 之外。不要把它们放进公开日志、截图或发布包。
+
+## 开源协议
+
+本仓库原创代码和文档采用 [MIT License](LICENSE)，允许使用、修改、分发和商用。分发软件副本或其实质性部分时，请保留版权声明和许可声明。完整条款及免责声明以 `LICENSE` 为准。
+
+模型权重、GGUF 量化文件、SlenderEngine、Magpie 和第三方依赖各自遵循上游许可。部署或再分发这些组件时，请分别核对对应版本的授权条款。

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 542" width="1120" height="542" role="img" aria-labelledby="title desc">
+<title id="title">一次普通推理请求如何唤醒 Golden</title>
+<desc id="desc">服务离线时启动，模型卸载时激活预设，已就绪则直接复用。身份不符或超时会返回错误。</desc>
+<defs>
+<marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
+</marker>
+<marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
+</marker>
+</defs>
+<rect width="1120" height="542" rx="20" fill="#f4f8fc"/>
+<g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+<rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
+<text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">02</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">一次普通推理请求如何唤醒 Golden</text>
+<rect x="31" y="96" width="270" height="88" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="166" y="136" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">客户端提交任务</text>
+<text x="166" y="164" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">选择本地模型组</text>
+<rect x="400" y="96" width="320" height="88" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="560" y="136" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">Magpie 转发请求</text>
+<text x="560" y="164" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">mint 通过 SSH 连接 Windows</text>
+<rect x="817" y="96" width="271" height="88" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="952.5" y="136" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">管理器检查状态</text>
+<text x="952.5" y="164" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">核对模型与预设</text>
+<path d="M301 140 H398" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M720 140 H815" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M952 184 V217 H185 V257" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M560 217 V257" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M952 217 V257" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<rect x="31" y="259" width="308" height="96" rx="14" fill="#fff1d6" stroke="#fff1d6" stroke-width="1.6"/>
+<text x="185" y="303" font-size="22" fill="#8e500f" font-weight="700" text-anchor="middle">服务离线 · offline</text>
+<text x="185" y="331" font-size="18" fill="#8e500f" font-weight="500" text-anchor="middle">启动引擎并加载预设</text>
+<rect x="406" y="259" width="308" height="96" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="560" y="303" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">已卸载 · unloaded</text>
+<text x="560" y="331" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">复用服务，激活预设</text>
+<rect x="799" y="259" width="289" height="96" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="943.5" y="303" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">已就绪 · ready</text>
+<text x="943.5" y="331" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">复用已加载的模型</text>
+<path d="M185 355 V388 H944 V355" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M560 355 V412" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#g)"/>
+<rect x="363" y="414" width="394" height="90" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="560" y="455" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">确认就绪后提交推理</text>
+<text x="560" y="483" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">流式分块或一次性返回结果</text>
+<text x="185" y="453" font-size="19" fill="#8e500f" font-weight="600" text-anchor="middle">未能就绪时返回错误</text>
+<text x="185" y="480" font-size="18" fill="#496079" font-weight="500" text-anchor="middle">本地组不设云端回退</text>
+<path d="M757 459 H818" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
+<rect x="820" y="414" width="268" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="954" y="455" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">客户端收到结果</text>
+<text x="954" y="483" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">沿原请求链路返回</text>
+</g>
+</svg>

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 488" width="1120" height="488" role="img" aria-labelledby="title desc">
+<title id="title">普通 API 和 MCP 共用一台模型机</title>
+<desc id="desc">客户端连接 Magpie。子模型调用也经过本地模型组。只有 mint 使用受限 SSH 连接 Windows。</desc>
+<defs>
+<marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
+</marker>
+<marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
+</marker>
+</defs>
+<rect width="1120" height="488" rx="20" fill="#f4f8fc"/>
+<g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+<rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
+<text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">01</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">普通 API 和 MCP 共用一台模型机</text>
+<rect x="28" y="91" width="225" height="330" rx="14" fill="#eaf0f6" stroke="#e1e9f1" stroke-width="1.6"/>
+<rect x="300" y="91" width="467" height="330" rx="14" fill="#edf3ff" stroke="#d8e3fa" stroke-width="1.6"/>
+<rect x="870" y="91" width="222" height="330" rx="14" fill="#e7f6f2" stroke="#cfece4" stroke-width="1.6"/>
+<text x="140" y="129" font-size="22" fill="#496079" font-weight="700" text-anchor="middle">局域网设备</text>
+<text x="533" y="129" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">Linux Mint  ·  Magpie</text>
+<text x="981" y="129" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">Windows 模型机</text>
+<rect x="45" y="155" width="191" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="140.5" y="196" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">普通客户端</text>
+<text x="140.5" y="224" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">Chat API</text>
+<rect x="45" y="305" width="191" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="140.5" y="346" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">Agent</text>
+<text x="140.5" y="374" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">MCP 工具</text>
+<rect x="320" y="155" width="221" height="90" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="430.5" y="196" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">本地模型组</text>
+<text x="430.5" y="224" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">group/locl-qwen4</text>
+<rect x="320" y="305" width="221" height="90" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="430.5" y="346" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">MCP Hub</text>
+<text x="430.5" y="374" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">查询 / 预热 / 委派</text>
+<rect x="590" y="228" width="157" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="668.5" y="269" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">mint 代理</text>
+<text x="668.5" y="297" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">请求转发</text>
+<rect x="884" y="155" width="194" height="90" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="981" y="196" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">受限入口</text>
+<text x="981" y="224" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">本机管理器</text>
+<rect x="884" y="305" width="194" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="981" y="346" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">Golden Qwen4</text>
+<text x="981" y="374" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">SlenderEngine</text>
+<path d="M236 200 H318" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M236 350 H318" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M541 200 H668 V226" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M541 350 H668 V320" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
+<path d="M408 305 V247" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
+<text x="456" y="282" font-size="18" fill="#006c61" font-weight="650" text-anchor="middle">委派</text>
+<text x="650" y="383" font-size="18" fill="#496079" font-weight="500" text-anchor="middle">查询或预热</text>
+<path d="M747 273 H819 V200 H882" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
+<text x="818" y="170" font-size="19" fill="#006c61" font-weight="700" text-anchor="middle">SSH</text>
+<path d="M981 245 V303" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
+<text x="560" y="461" font-size="20" fill="#496079" font-weight="500" text-anchor="middle">只有 mint 持有专用 SSH 密钥。客户端沿用各自的 Magpie 凭据。</text>
+</g>
+</svg>
