@@ -15,9 +15,19 @@ def rig(tmp_path):
     engine = AsyncMock()
     engine.status.return_value = state
     engine.start.return_value = state
-    engine.stop.return_value = {**state, 'state': 'unloaded', 'loaded': False}
+    stopped = {**state, 'state': 'unloaded', 'loaded': False}
+
+    async def stop():
+        state.update(stopped)
+        return dict(stopped)
+    engine.stop.side_effect = stop
     engine.chat.return_value = {'choices': [{'message': {'content': 'answer'}, 'finish_reason': 'length'}]}
     now = [0]
+
+    async def start():
+        state.update(state='ready', loaded=True)
+        return dict(state)
+    engine.start.side_effect = start
     return Controller(engine, 'test', tmp_path / 'settings.json', lambda: now[0]), state, now
 
 
@@ -124,6 +134,8 @@ def test_queue_busy_and_cancellation(rig):
 def test_no_request_before_ready(rig):
     ctl, s, _ = rig
     s['state'] = 'loading'
+    ctl.engine.start.side_effect = None
+    ctl.engine.start.return_value = {'state': 'loading', 'loaded': False, 'model': None}
     with pytest.raises(RuntimeError):
         asyncio.run(ctl.chat('task'))
     ctl.engine.chat.assert_not_awaited()
@@ -146,4 +158,18 @@ def test_http_guards(rig, tmp_path):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=('192.168.2.40', 443)),
                                          base_url='http://127.0.0.1:8765') as h:
                 assert (await h.get('/mcp', headers={'Authorization': 'Bearer ' + token})).status_code == 403
+    asyncio.run(run())
+
+
+def test_start_and_stop_report_managed_state(rig):
+    ctl, s, _ = rig
+    async def run():
+        started = await ctl.start()
+        assert started['managed'] is True
+        assert started['state'] == 'ready' and started['loaded'] is True
+        assert isinstance(started['idle_remaining_seconds'], int)
+        stopped = await ctl.change()
+        assert stopped['managed'] is False and stopped['loaded'] is False
+        restarted = await ctl.change(restart=True)
+        assert restarted['managed'] is True and restarted['loaded'] is True
     asyncio.run(run())

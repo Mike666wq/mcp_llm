@@ -95,15 +95,19 @@ class Controller:
 
     async def start(self):
         async with self.lock:
-            return await self.ensure()
+            await self.ensure()
+        # Report the same shape as status(), so callers see the new idle countdown.
+        return await self.status()
 
     async def change(self, restart=False):
         if self.pending or self.lock.locked():
             raise RuntimeError('模型正忙或有排队请求，稍后重试')
         async with self.lock:
-            s = await self.engine.stop()
+            await self.engine.stop()
             self.managed = False
-            return await self.ensure() if restart else s
+            if restart:
+                await self.ensure()
+        return await self.status()
 
     async def tick(self):
         if not self.managed or self.pending or self.lock.locked() or not self.settings.idle_seconds:

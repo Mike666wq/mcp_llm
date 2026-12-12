@@ -17,6 +17,37 @@ PRESET = 'golden_qwen4_8gb'
 _ROOT = Path(__file__).resolve().parent.parent
 _LAUNCH_LOCK = threading.Lock()
 _CHILDREN = {}
+_LOG_LIMIT = 20 * 1024 * 1024
+_RUNTIME = Path(__file__).resolve().parent / '.runtime'
+
+
+def log_dir():
+    override = os.environ.get('GOLDEN_LOG_DIR')
+    return Path(override) if override else _RUNTIME
+
+
+def read_log(tail=200, limit=256 * 1024, port=None):
+    """Return the engine log's tail. Never raises for a missing or locked file."""
+    port = os.environ.get('GOLDEN_PORT', '8090') if port is None else str(port)
+    if not port.isascii() or not port.isdecimal():
+        return ''
+    try:
+        port = int(port)
+    except ValueError:
+        return ''
+    if not 1 <= port <= 65535:
+        return ''
+    path = log_dir() / f'slender-{port}.log'
+    try:
+        with open(path, 'rb') as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            text = handle.read(limit).decode('utf-8', 'replace')
+    except OSError:
+        return ''
+    lines = text.splitlines()
+    return '\n'.join(lines[-tail:])
 
 
 def _listening(port):
@@ -142,8 +173,15 @@ class Engine:
         gpu = data.get('vram') or {}
         capacity = {f'gpu_{key}': gpu[key] for key in ('total_mib', 'free_mib', 'used_mib')
                     if isinstance(gpu, dict) and type(gpu.get(key)) in (int, float)}
+        progress = data.get('load_progress')
+        percent = progress.get('percent') if isinstance(progress, dict) else progress
+        if type(percent) is not float and type(percent) is not int:
+            percent = None
+        elif not 0 <= percent <= 100:
+            percent = None
         return dict(state=state, loaded=loaded, model=data.get('model'), active_preset=PRESET,
-                    resident_mib=resident, max_context=context, active=active, requests=requests, **capacity)
+                    resident_mib=resident, max_context=context, active=active, requests=requests,
+                    load_percent=percent, **capacity)
 
     def _launch_presets(self):
         # PresetStore reads strict UTF-8. Some Windows launchers write GBK or a BOM.
@@ -191,11 +229,20 @@ class Engine:
             args = [str(python), '-m', 'server', '--host', self.bind, '--port', str(self.port),
                     '--bin-dir', str(self.home / 'build'), '--park', 'ram',
                     '--presets-file', str(presets), '--preset', PRESET]
-            child = subprocess.Popen(args, cwd=self.home, env=env, shell=False,
+            # The shim owns the engine and its rotating log, so output survives a
+            # manager restart. It runs no pip/venv code and takes the same argv.
+            wrapper = [str(self._python_for_shim()), str(Path(__file__).with_name('engine_log.py')),
+                       '--port', str(self.port), '--', *args]
+            child = subprocess.Popen(wrapper, cwd=self.home, env=env, shell=False,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, creationflags=0x08000000)  # CREATE_NO_WINDOW
+                                     stderr=subprocess.DEVNULL, creationflags=0x08000000)
             _CHILDREN[self.port] = child
             return child
+
+    def _python_for_shim(self):
+        exe = Path(sys.executable)
+        windowless = exe.with_name('pythonw.exe')
+        return windowless if windowless.is_file() else exe
 
     async def start(self) -> dict:
         async with self._lock:
@@ -265,3 +312,39 @@ class Engine:
             await self._client.aclose()
         except (httpx.HTTPError, OSError, RuntimeError):
             raise RuntimeError('关闭 SlenderEngine 客户端失败') from None
+
+
+def capped_log(port):
+    """Append-only writer that rotates at a fixed size instead of growing without bound."""
+    directory = log_dir()
+    directory.mkdir(mode=0o700, exist_ok=True)
+    return _CappedLog(directory, port, limit=_LOG_LIMIT)
+
+
+class _CappedLog:
+    def __init__(self, directory, port, limit=None):
+        self.path = directory / f'slender-{port}.log'
+        self.old = directory / f'slender-{port}.1.log'
+        self.limit = limit or _LOG_LIMIT
+        self.handle = open(self.path, 'ab')
+
+    def _rotate(self):
+        self.handle.close()
+        try:
+            self.path.replace(self.old)
+        except OSError:
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
+        self.handle = open(self.path, 'ab')
+
+    def write(self, chunk):
+        if self.handle.tell() + len(chunk) > self.limit:
+            self._rotate()
+        self.handle.write(chunk)
+        self.handle.flush()
+
+    def close(self):
+        if not self.handle.closed:
+            self.handle.close()

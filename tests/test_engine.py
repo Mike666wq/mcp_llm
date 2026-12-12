@@ -71,7 +71,8 @@ def test_ready_and_chat(rig):
     engine, state, popen = rig
     info = asyncio.run(engine.start())
     assert info == dict(state='ready', loaded=True, model='Qwen4-35B-A3B', active_preset='golden_qwen4_8gb',
-                        resident_mib=7100, max_context=262144, active=0, requests=37)
+                        resident_mib=7100, max_context=262144, active=0, requests=37,
+                        load_percent=None)
     payload = {'messages': [], 'stream': True}
     assert asyncio.run(engine.chat(payload)) == {'choices': [], 'usage': {'total_tokens': 12}}
     assert json.loads(state['posts'][0].content) == dict(payload, stream=False, model=ge.MODEL)
@@ -171,9 +172,11 @@ def test_cold_start(rig, monkeypatch):
     assert all(s['loaded'] for s in asyncio.run(both()))
     popen.assert_called_once()
     args, kw = popen.call_args
-    assert args[0] == [str(engine.python.resolve()), '-m', 'server', '--host', '127.0.0.1', '--port', '8090',
-                       '--bin-dir', str(engine.home / 'build'), '--park', 'ram',
-                       '--presets-file', str(engine.presets), '--preset', ge.PRESET]
+    argv = args[0]
+    assert argv[1].endswith('engine_log.py') and argv[2:5] == ['--port', '8090', '--']
+    assert argv[5:] == [str(engine.python.resolve()), '-m', 'server', '--host', '127.0.0.1', '--port', '8090',
+                        '--bin-dir', str(engine.home / 'build'), '--park', 'ram',
+                        '--presets-file', str(engine.presets), '--preset', ge.PRESET]
     assert kw['creationflags'] == 0x08000000 and kw['shell'] is False
     assert kw['cwd'] == engine.home and 'VIRTUAL_ENV' not in kw['env']
     assert not state['posts']
@@ -197,3 +200,34 @@ def test_legacy_presets(rig, monkeypatch):
     assert copy.parent == Path(ge.__file__).resolve().parent / '.runtime'
     assert copy.name.startswith('presets-') and copy.name.endswith('.utf8.json')
     out.write.assert_called_once_with(text.encode())
+
+
+def test_log_rotates_at_fixed_size(tmp_path, monkeypatch):
+    monkeypatch.setenv('GOLDEN_LOG_DIR', str(tmp_path))
+    writer = ge.capped_log(8090)
+    writer.limit = 1000
+    for _ in range(150):
+        writer.write(b'x' * 100)
+    writer.close()
+    main = tmp_path / 'slender-8090.log'
+    assert main.stat().st_size <= 1000
+    assert (tmp_path / 'slender-8090.1.log').exists()
+    remaining = ge.read_log(tail=5)
+    assert remaining and all(line and set(line) == {'x'} for line in remaining.splitlines())
+    assert not list(tmp_path.glob('*.2.log'))
+
+
+def test_launch_goes_through_log_shim(rig, monkeypatch):
+    engine, state, popen = rig
+    state['state'] = 'offline'
+    monkeypatch.setattr(Path, 'is_file', lambda self: True)
+    monkeypatch.setattr(Path, 'exists', lambda self: True)
+    monkeypatch.setattr(engine, '_launch_presets', lambda: engine.presets)
+    import asyncio
+    monkeypatch.setattr(asyncio, 'sleep', AsyncMock(side_effect=TimeoutError))
+    with pytest.raises(RuntimeError):
+        asyncio.run(engine.start())
+    argv = popen.call_args.args[0]
+    assert argv[1].endswith('engine_log.py') and argv[2:5] == ['--port', '8090', '--']
+    assert argv[argv.index('--') + 1].endswith('python.exe')
+    assert popen.call_args.kwargs['stdout'] is ge.subprocess.DEVNULL
