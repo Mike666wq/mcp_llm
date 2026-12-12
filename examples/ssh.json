@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "golden": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=30",
+        "golden-pc",
+        "D:\\LLM\\mcp_llm\\mcp.cmd"
+      ]
+    }
+  }
+}

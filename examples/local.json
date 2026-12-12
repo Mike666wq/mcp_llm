@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "golden": {
+      "command": "D:\\LLM\\mcp_llm\\.venv\\Scripts\\python.exe",
+      "args": ["-X", "utf8", "D:\\LLM\\mcp_llm\\ssh_stdio.py"]
+    }
+  }
+}
