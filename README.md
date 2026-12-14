@@ -17,11 +17,13 @@
 - ASR 与向量可以同时驻留。Golden 和它们互斥。切换时等待已接收的请求结束、核实旧模型释放，再加载新组。等待准入和辅助启动合计最多 600 秒，繁忙或失败时请稍后重试。后台每 5 秒检查空闲状态。长录音期间若 Golden 排队，后来的新请求也会等待。
 - 通过管理器、控制台或原有 `win_bridge.py` 发起 Golden 请求。直接运行独立脚本或调用底层引擎启动接口会绕开调度。不要同时运行独立版和托管版。管理器重启可接管匹配的后端。若需回退，先在控制台卸载两个辅助模型，退出管理器，使用 `--golden-only` 后按原方式启动两个独立服务。
 
+调度规则、状态字段、实测数据和回退步骤详见 **[三模型按需调度](docs/scheduling.md)**。
+
 ## Golden 接入
 
 **发起请求时加载 Golden Qwen4，空闲 15 分钟后自动释放内存和显存。** 普通客户端通过 Magpie 调用 OpenAI Chat API，Agent 还可以通过 MCP 查询状态、预热模型或委派任务。局域网设备沿用各自的网关凭据，只有网关主机需要 SSH 密钥。
 
-[快速接入](#快速接入) · [请求流程](#请求流程) · [空闲回收](#空闲回收) · [本机安装](#本机安装) · [网关部署与回滚](deploy/README.md) · [MIT 许可证](LICENSE)
+[三模型调度](docs/scheduling.md) · [快速接入](#快速接入) · [请求流程](#请求流程) · [空闲回收](#空闲回收) · [本机安装](#本机安装) · [网关部署与回滚](deploy/README.md) · [MIT 许可证](LICENSE)
 
 ![普通客户端与 Agent 通过 Magpie 访问 Windows 上的 Golden Qwen4，只有 mint 持有受限 SSH 密钥](docs/diagrams/architecture.svg)
 
@@ -152,19 +154,20 @@ python -m venv .venv
 .\.venv\Scripts\python.exe check.py --chat
 ```
 
-看到六个工具，随后问答返回 `85` 且 `truncated=false`，即完成本机验证。把 [本机配置](examples/local.json) 中的 `golden` 项合并到客户端的 `mcpServers`。若安装路径不同，请同步修改配置中的绝对路径。
+看到七个工具（含 `models_status`；`--golden-only` 或未检测到 local-llm-lab 时仍为六个），随后问答返回 `85` 且 `truncated=false`，即完成本机验证。把 [本机配置](examples/local.json) 中的 `golden` 项合并到客户端的 `mcpServers`。若安装路径不同，请同步修改配置中的绝对路径。
 
 [stdio 入口](ssh_stdio.py) 会通过 Windows 本地 CIM 启动独立管理器，无需开通远程 WMI。若当前账号无法创建进程，可运行 `start.cmd` 并保留窗口。启动日志位于 `.runtime/manager.log`。
 
-双击 **`console.cmd`** 打开本机控制台，不经过任何 Agent。
+双击 **`console.cmd`** 打开本机模型控制台，不经过任何 Agent。控制台分为 Golden Qwen4 和两个辅助模型三块；关闭窗口不影响后台调度。
 
 ![本机控制台：顶部状态与资源，中间启停按钮和空闲回收设置，下方实时跟随引擎日志](docs/diagrams/console.svg)
 
 | 区域 | 用途 |
 | --- | --- |
-| 顶部 | 当前状态、模型、驻留内存、显存占用、可用内存、活动与排队请求、空闲倒计时 |
-| 按钮 | 启动/预热、卸载释放、重新加载、刷新。卸载和重载会先确认，忙时按钮自动禁用 |
-| 空闲回收 | 分钟数，应用后写入共享设置，立即对 MCP 和网关请求生效 |
+| Golden Qwen4 · 大模型 | 状态、模型、驻留内存、显存占用、可用内存、活动与排队请求、空闲倒计时 |
+| Golden 按钮 | 启动/预热、卸载释放、重新加载、刷新。卸载和重载会先确认，忙时按钮自动禁用 |
+| Golden 空闲回收 | 分钟数（0 = 关闭），应用后写入共享设置，立即对 MCP 和网关请求生效 |
+| 辅助模型 | ASR 与 Embedding 并排卡片：状态、空闲回收秒数、驻留内存、活动/排队/倒计时、启动/卸载/应用 |
 | 日志区 | 实时跟随引擎输出，可关闭跟随或自动滚动。`打开日志目录` 定位日志文件 |
 
 控制台调用与本机 Agent 完全相同的管理器接口，不绕过状态校验，也不提供 shell。
@@ -254,6 +257,11 @@ Host golden-pc
 | 本机能调用，网关请求报错 | 检查 mint 的 `golden-mcp` 服务和模型组唯一成员。直接访问 Windows 的 8090 会绕过自动启动 |
 | 没有按时卸载 | 查看 `managed`、`mcp_pending`、`active` 和 `idle_remaining_seconds`，确认 `idle_seconds` 大于 0 |
 | 回复被截断或没有可见文本 | 检查 `finish_reason`，增加 `max_tokens` 或关闭 `thinking` |
+| 仅查询 `/health` 显示 `status: ok` 但 `loaded: false` | 正常。入口常驻，推理请求会自动加载，也可用控制台或 `model_start` 预热 |
+| 语音或向量请求很慢后成功 | 可能在等另一组模型卸载或等待冷加载；查看 `models_status` 的 `pending`、`state` 和 `idle_remaining_seconds` |
+| 18081/18082 被占用或切换到辅助入口失败 | 确认已停止独立运行的 ASR / Embedding 脚本；检查 19081、19082 是否被其他进程占用 |
+| 辅助模型请求返回 429 | 当前模型有 8 个请求在排队/执行，稍后重试 |
+| 语音长录音超时 | 客户端超时需覆盖等待切换和全部片段转写（可达数分钟） |
 
 本机自动化测试使用模拟引擎和隔离回环端口。`--cycle` 会卸载并重载真实模型，请在没有其他任务时单独执行。
 

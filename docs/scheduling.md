@@ -1,0 +1,178 @@
+# 三模型按需调度
+
+本页说明 `mcp_llm` 如何在同一台 Windows 机器上统一管理 Golden Qwen4、Qwen3-ASR 和 Qwen3-Embedding：入口在哪、请求怎样触发加载、模型何时互斥、空闲怎样回收，以及迁移和回退步骤。
+
+## 1. 角色与端口
+
+| 组件 | 文件 | 监听 | 说明 |
+| --- | --- | --- | --- |
+| 管理器 | `mcp_server.py` | `127.0.0.1:8765` | MCP 管理接口，保留本机认证；同时承载辅助推理入口 |
+| ASR 公开入口 | 同上 | `0.0.0.0:18081` | `POST /v1/audio/transcriptions`，无来源限制、无鉴权 |
+| Embedding 公开入口 | 同上 | `0.0.0.0:18082` | `POST /v1/embeddings`，无来源限制、无鉴权 |
+| Golden 引擎 | `golden_engine.py` / SlenderEngine | `127.0.0.1:8090` | 原有对话与工具调用链路，Magpie/SSH 桥接方式不变 |
+| ASR 推理进程 | `local-llm-lab` 的 `server.py` | `127.0.0.1:19081` | 只在有转写请求时启动 |
+| Embedding 推理进程 | `llama-server.exe`（llama.cpp b13267） | `127.0.0.1:19082` | 只在有向量请求时启动 |
+
+两个公开入口只是常驻的轻量转发层，本身不加载权重。模型进程退出后端口仍能响应 `GET /health` 和 `GET /v1/models`，因此下一次请求不会丢失。
+
+启用条件：管理器使用默认管理端口 `8765`，且仓库旁存在 `../local-llm-lab/models/qwen3-asr-1.7b/server.py`。任一条件不满足时只运行 Golden 原有功能。`start.cmd --golden-only` 可强制关闭辅助入口。
+
+## 2. 目录与启动顺序
+
+```text
+D:\LLM\
+├── Golden-Qwen4-8GB\            Golden 权重与 SlenderEngine
+├── Qwen3-ASR-1.7B\              ASR 权重、runtime、日志
+├── Qwen3-Embedding-0.6B\        向量权重、runtime、日志
+├── local-llm-lab\               部署脚本、配置与模型文档
+└── mcp_llm\                     调度管理器（本仓库）
+```
+
+1. 按 [local-llm-lab](https://github.com/Mike666wq/local-llm-lab) 的说明安装三个模型和各自的运行环境。
+2. 如果之前以独立脚本运行过 ASR 或 Embedding，先停止它们（在没有活动请求时）：
+   - `local-llm-lab\models\qwen3-asr-1.7b\service.ps1 stop`
+   - `local-llm-lab\models\qwen3-embedding-0.6b\start.ps1 stop`
+3. 启动本仓库的 `start.cmd`，或在任意 MCP 客户端触发 `ssh_stdio.py` 自动拉起管理器。
+4. 首次验证：
+
+   ```powershell
+   .\.venv\Scripts\python.exe check.py            # 工具列表应包含 models_status，共 7 个
+   .\.venv\Scripts\python.exe -m pytest -q        # 离线测试
+   ```
+
+   助手模型后端需要 127.0.0.1 上的 19081、19082 空闲，且公开入口 18081、18082 未被其他程序占用。
+
+管理器启动后不会自动加载任何辅助模型，三者都处于未加载状态，直到收到对应推理请求。
+
+## 3. 请求路径
+
+### ASR 与 Embedding
+
+```text
+客户端 → 0.0.0.0:18081/18082（管理器常驻入口）
+       → scheduler.use(name) 排队、切换、启动
+       → 127.0.0.1:19081/19082（实际推理进程）
+       → 流式回传响应
+```
+
+- 请求进入 `scheduler.use(name)` 后计入该模型的 `pending`，拿到准入后计入 `active`，直到响应写完才释放。
+- 请求体按块转发，不整体缓存；客户端中途断开不会提前释放模型占用，后端仍会跑完当前任务。
+- 等待另一组释放和启动本模型合计最多 600 秒，超时返回错误，调用方稍后重试。
+- 每个模型等待中加执行中的请求最多 8 个，超出返回 429。
+- 转发到后端的读取超时：ASR 14400 秒，Embedding 3600 秒，连接超时 5 秒。
+
+### Golden
+
+原有路径不变：Magpie → `mint_gateway.py` → 受限 SSH → `win_bridge.py` → 管理器 MCP → SlenderEngine。此外，本机 MCP 的 `model_chat`、控制台按钮也走管理器。
+
+`win_bridge.py` 发起 `model_start` 时会上报自己的进程号 `bridge_pid`，调度器记录该桥接进程为“占用中”。这样流式回复还在进行时，辅助模型请求不会提前卸载 Golden。桥接进程退出后占用自动失效。
+
+## 4. 调度规则
+
+| 状态 | 行为 |
+| --- | --- |
+| 两个辅助模型空闲 | 均不加载，可随时被请求唤醒 |
+| 同时有转写和向量请求 | 两者并行驻留；向量请求可并发（单槽后端会排队） |
+| 请求 Golden，辅助模型正在工作 | 等辅助请求完成 → 卸载 ASR 和 Embedding → 启动 Golden |
+| Golden 正在工作，收到辅助请求 | 等 Golden 请求及桥接占用结束 → 卸载 Golden → 启动辅助模型 |
+| 模型空闲达到各自的 `idle_seconds` | 后台每 5 秒检查一次，到点复核无活动后卸载 |
+| 只调用状态查询 | 不加载模型、不刷新空闲计时（已加载的模型照常计时） |
+
+- **分组互斥**：Golden 与辅助模型组互斥；ASR 与 Embedding 可以同时驻留。
+- **切换顺序**：先排空并卸载对方，确认释放后再启动本组。切换期间由一把门锁串行执行，新来的请求排队等待准入，不会饥饿。
+- **空闲计时**：三个模型各自独立。Golden 默认 900 秒，ASR 默认 180 秒，Embedding 默认 3600 秒。配置范围为 30～86400 秒；设为 0 仅关闭定时回收，互斥切换和手动卸载仍然生效。
+- **辅助模型配置持久化**：`model_configure(model="asr", idle_seconds=180)` 写入 `.runtime/auxiliary.json`。Golden 的空闲时间仍保存在原有的 `.runtime/settings.json`。
+- **进程接管**：管理器重启后，若后端进程仍匹配预期的可执行文件、命令行和监听端口，会被识别并接管；不需要重新加载权重。
+
+## 5. MCP 接口
+
+| 工具 | 参数 | 作用 |
+| --- | --- | --- |
+| `models_status` | 无 | 返回 `golden`、`asr`、`embedding` 三个模型的状态 |
+| `model_status` | `model`（默认 `golden`） | 查看单个模型 |
+| `model_start` | `model`；`bridge_pid` 仅桥接内部使用 | 预热；必要时会先卸载另一组 |
+| `model_stop` | `model` | 空闲时卸载；忙时拒绝 |
+| `model_restart` | `model` | 卸载后重新加载 |
+| `model_configure` | `model`；`options`、`idle_seconds`、`reset` | 辅助模型只接受 `idle_seconds`（和 `reset`），不接受采样参数 |
+| `model_chat` | 原有参数 | 经调度器加载 Golden 后对话 |
+
+状态字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `state` | `offline` / `starting` / `ready` / `error`（Golden 另有 `loading`、`unloaded` 等原值） |
+| `loaded` | 权重是否已就绪；`state=unloaded` 时为 `false` |
+| `active` | 正在执行的推理数 |
+| `pending` | 等待准入或加载的请求数 |
+| `idle_seconds` | 当前配置的回收时间，0 表示关闭 |
+| `idle_remaining_seconds` | 距下次回收的秒数；未加载或关闭时为 `null` |
+| `ram_mib` | 辅助推理进程常驻内存（MCP 状态中可见） |
+| `pid` | 辅助推理进程号（MCP 状态中可见） |
+
+公开 HTTP 状态（`/health`、`/v1/models`）不包含进程号和内部错误信息。`/health` 的 `status: ok` 只表示入口可用，是否已加载看 `loaded`。
+
+### 公开 HTTP 兼容约定
+
+- ASR：`POST /v1/audio/transcriptions`，multipart 表单，支持 `json`、`text`、`verbose_json`、`srt`、`vtt`，模型名 `qwen3-asr-1.7b`（兼容别名 `qwen3-asr-1.7b-6bit`、`whisper-1`）。
+- Embedding：`POST /v1/embeddings`，模型名 `text-embedding-qwen3-embedding-0.6b`，Q8_0，输出 1024 维。
+- 其余路径返回 404，不开放管理接口。
+
+Open WebUI 等客户端只需把 Base URL 指向 `http://<本机局域网 IP>:18081/v1` 和 `http://<本机局域网 IP>:18082/v1`。
+
+## 6. 控制台
+
+运行 `console.cmd` 打开本机图形界面。窗口标题为“本机模型控制台 · Golden Qwen4 / ASR / Embedding”。
+
+- **Golden Qwen4 · 大模型**：原顶部区域。状态、资源、启动/卸载/重新加载、分钟级空闲回收、日志区。
+- **辅助模型**：下方两张并排卡片，分别对应 ASR 和 Embedding。显示运行状态、空闲回收、内存、活动/排队/倒计时，并提供启动、卸载和秒级空闲时间设置。
+- 自动刷新不会覆盖正在编辑的输入框；有活动或排队请求时卸载按钮禁用。
+- 关闭控制台窗口不影响后台管理器和模型调度。
+
+## 7. 实测记录
+
+以下为 2026-12-14 晚至 12-15 凌晨在本机的验证，均为真实权重推理。
+
+### mint 上 Open WebUI 容器跨机访问
+
+| 项目 | 冷启动（模型未加载） | 热请求（模型已加载） |
+| --- | ---: | ---: |
+| ASR，4.2 秒中文录音 | 15.73 秒 | 3.94 秒 |
+| Embedding，两条中文文本 | 1.13 秒 | 87 毫秒 |
+
+本机单条向量请求在入口层优化后为 36～63 毫秒。此前每次辅助请求都会等待 Windows 对离线 Golden 端口的连接拒绝超时（约 2.4 秒），现改为先检查监听状态。
+
+### 双向互斥切换
+
+| 阶段 | Golden | ASR | Embedding | 系统可用内存 |
+| --- | --- | --- | --- | ---: |
+| 初始 | 已卸载 | 运行 | 运行 | 8.37 GiB |
+| 请求 Golden（`37 + 48`，返回 `85`） | 运行 | 已卸载 | 已卸载 | 2.39 GiB |
+| 请求向量化（1024 维） | 已卸载 | 已卸载 | 运行 | 16.35 GiB |
+| 再次请求转写 | 已卸载 | 运行 | 运行 | 8.37 GiB |
+
+### 独立空闲回收
+
+临时将 ASR 设为 30 秒、Embedding 设为 50 秒：38 秒时仅 ASR 卸载，60 秒时两者均已卸载。验证后已恢复为 180 秒和 3600 秒。
+
+### 自动化测试
+
+`pytest -q`：102 项通过，28 个子测试通过。覆盖调度互斥与计时、辅助进程识别与转发、控制台布局，以及原有的 Golden 控制、桥接、网关和 stdio 测试。
+
+## 8. 已知边界
+
+- 管理器不会开机自启，需要手动启动或被 MCP 客户端拉起；Windows 进入睡眠或关机后所有模型不可用。
+- 公开入口无鉴权和来源限制，同一网络内任何可达主机都能触发模型切换，只应在可信网络使用。
+- 直接从独立脚本、底层引擎接口发起的 Golden 请求会绕过调度器；不要与托管模式同时运行。
+- 长录音期间若有 Golden 请求在排队，之后的辅助请求也会一起等待；切换等待上限 600 秒。
+- ASR 使用 CPU FP32，约 9 GiB 内存；Embedding 约 1 GiB。两者可同时驻留，但不要与 Golden 同时加载。
+- ASR 时间戳为片段级，不含逐字对齐和说话人分离；两小时是上限，连续两小时真实语音的耗时未实测。
+- 切换已有知识库到本地 Embedding 前，需要先用原服务做向量和召回对比。
+
+## 9. 回退到独立服务
+
+1. 在控制台或 MCP 中卸载 ASR 和 Embedding。
+2. 退出管理器进程。
+3. 用 `start.cmd --golden-only` 启动只管理 Golden 的管理器（或按原有方式运行）。
+4. 分别运行 ASR 的 `service.ps1 start` 和 Embedding 的 `start.ps1 start`。
+
+独立模式下两者仍默认监听 `0.0.0.0:18081` / `18082`，不经过按需调度。
