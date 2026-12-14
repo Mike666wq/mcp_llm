@@ -153,6 +153,10 @@ class Engine:
             raise RuntimeError(f'SlenderEngine 请求失败 (HTTP {response.status_code})')
         return response
 
+    async def offline_for_switch(self):
+        # Windows may spend two seconds refusing a connect to an unused port.
+        return not await asyncio.to_thread(_listening, self.port)
+
     async def status(self) -> dict:
         response = await self._request('GET', '/v1/status')
         if response is None:

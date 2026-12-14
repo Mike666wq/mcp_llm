@@ -145,7 +145,8 @@ def model_call(client, op):
         'Authorization': 'Bearer ' + token, 'Accept': JSON + ', ' + SSE,
         'MCP-Protocol-Version': '2025-06-18',
     }, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-             'params': {'name': 'model_status' if op == 'status' else 'model_start', 'arguments': {}}})
+             'params': {'name': 'model_status' if op == 'status' else 'model_start',
+                        'arguments': {'bridge_pid': os.getpid()} if op == 'infer' else {}}})
     response.raise_for_status()
     rpc = response.json()
     if rpc.get('jsonrpc') != '2.0' or rpc.get('id') != 1 or 'error' in rpc:

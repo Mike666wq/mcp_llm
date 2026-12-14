@@ -26,7 +26,9 @@ ACTIONS = {
     'stop': ('model_stop', {}),
     'restart': ('model_restart', {}),
 }
+AUX_MODELS = {'asr': 'ASR', 'embedding': 'Embedding'}
 STATE_TEXT = {
+    'starting': '启动中', 'stopping': '停止中', 'error': '异常',
     'ready': '已就绪', 'loading': '加载中', 'unloading': '正在卸载', 'unloaded': '已卸载', 'offline': '服务未运行',
 }
 
@@ -44,6 +46,10 @@ class Manager:
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(name, arguments)
+                    legacy = name == 'models_status' and result.isError and result.content and (
+                        'unknown tool' in result.content[0].text.lower())
+                    if legacy:
+                        result = await session.call_tool('model_status', {})
                     if result.isError:
                         raise RuntimeError((result.content[0].text if result.content else '调用失败').strip())
                     data = result.structuredContent
@@ -51,7 +57,7 @@ class Manager:
                         data = json.loads(result.content[0].text)
                     if not isinstance(data, dict):
                         raise RuntimeError('管理器返回了无法识别的内容')
-                    return data
+                    return {'golden': data} if legacy else data
 
 
 def load_launcher():
@@ -81,6 +87,68 @@ def write_idle(seconds):
     path.write_text(json.dumps({'idle_seconds': seconds}), 'utf-8')
 
 
+def aux_stats(data):
+    ram = data.get('ram_mib')
+    memory = f'{ram:.0f} MiB' if isinstance(ram, (float, int)) else '—'
+    remaining = data.get('idle_remaining_seconds')
+    if data.get('idle_seconds') == 0:
+        countdown = '回收已关闭'
+    elif isinstance(remaining, int):
+        countdown = f'{remaining} 秒后回收'
+    elif data.get('active') or data.get('pending'):
+        countdown = '计时暂停'
+    else:
+        countdown = '倒计时 —'
+    return (f"内存 {memory}   活动 {data.get('active', 0)}   "
+            f"排队 {data.get('pending', 0)}   {countdown}")
+
+
+class AuxPanel:
+    def __init__(self, parent, model, window):
+        box = ttk.LabelFrame(parent, text=AUX_MODELS[model], padding=(8, 3, 8, 7))
+        box.pack(side='left', fill='both', expand=True, padx=4)
+        self.status = ttk.Label(box, text='检查中…', width=1)
+        self.status.pack(fill='x')
+        self.stats = ttk.Label(box, foreground='#555', width=1)
+        self.stats.pack(fill='x', pady=(2, 5))
+        row = ttk.Frame(box)
+        row.pack(fill='x')
+        self.idle = tk.StringVar()
+        self.last_idle = ''
+        self.start = ttk.Button(row, text='启动', width=6, command=lambda: window.act('start', model))
+        self.stop = ttk.Button(row, text='卸载', width=6, command=lambda: window.act('stop', model))
+        self.start.pack(side='left')
+        self.stop.pack(side='left', padx=4)
+        ttk.Label(row, text='空闲秒数').pack(side='left')
+        ttk.Entry(row, width=7, textvariable=self.idle).pack(side='left', padx=4)
+        self.apply = ttk.Button(row, text='应用', width=6, command=lambda: window.apply_idle(model))
+        self.apply.pack(side='left')
+        self.controls(None)
+
+    def controls(self, data):
+        available = bool(data) and data.get('state') not in ('starting', 'stopping', 'loading', 'unloading')
+        free = available and not data.get('active') and not data.get('pending')
+        self.start.configure(state='normal' if free and not data.get('loaded') else 'disabled')
+        self.stop.configure(state='normal' if free and data.get('loaded') else 'disabled')
+        self.apply.configure(state='normal' if data else 'disabled')
+
+    def paint(self, data):
+        self.controls(data)
+        if not data:
+            self.status.configure(text='状态不可用')
+            self.stats.configure(text='—')
+            return
+        state = data.get('state', '未知')
+        seconds = data.get('idle_seconds')
+        policy = f'{seconds} 秒' if seconds else '关闭' if seconds == 0 else '—'
+        self.status.configure(text=f'{STATE_TEXT.get(state, state)}    空闲回收 {policy}')
+        self.stats.configure(text=aux_stats(data))
+        if type(seconds) is int:
+            if self.idle.get() == self.last_idle:
+                self.idle.set(str(seconds))
+            self.last_idle = str(seconds)
+
+
 class Window:
     def __init__(self, root):
         self.root = root
@@ -89,6 +157,7 @@ class Window:
         self.busy = False
         self.after_id = None
         self.lines = queue.Queue()
+        self.results = queue.Queue()
         root.title('Golden Qwen4 · 本机控制台')
         root.minsize(820, 600)
         width = min(1040, root.winfo_screenwidth() - 80)
@@ -124,8 +193,14 @@ class Window:
         idle.pack(fill='x')
         ttk.Label(idle, text='空闲回收（分钟，0 = 关闭）:').pack(side='left')
         self.idle = tk.StringVar(value=str(read_idle() // 60))
-        ttk.Spinbox(idle, from_=1, to=1440, width=6, textvariable=self.idle).pack(side='left', padx=(8, 8))
-        ttk.Button(idle, text='应用', command=self.apply_idle).pack(side='left')
+        ttk.Spinbox(idle, from_=0, to=1440, width=6, textvariable=self.idle).pack(side='left', padx=(8, 8))
+        self.apply = ttk.Button(idle, text='应用', command=self.apply_idle)
+        self.apply.pack(side='left')
+        ttk.Label(idle, text='辅助模型可填 0（关闭）或 30～86400 秒', foreground='#666').pack(side='right')
+
+        panels = ttk.Frame(root, padding=(12, 0, 12, 4))
+        panels.pack(fill='x')
+        self.aux = {model: AuxPanel(panels, model, self) for model in AUX_MODELS}
 
         self.action = ttk.Label(root, text='', padding=(16, 2, 16, 6), foreground='#2b6a4d')
         self.action.pack(fill='x')
@@ -147,6 +222,10 @@ class Window:
         self.root.after(150, self.pump)
 
     def pump(self):
+        # Only the Tk thread may update widgets or schedule the next poll.
+        while not self.results.empty():
+            done, data, error = self.results.get_nowait()
+            done(data, error)
         self.drain()
         self.root.after(150, self.pump)
 
@@ -189,12 +268,12 @@ class Window:
         def work():
             try:
                 data = anyio.run(lambda: self.manager.call(name, arguments))
-                done(data, None)
+                self.results.put((done, data, None))
             except Exception as exc:
                 message = str(exc) or type(exc).__name__
                 message = message if len(message) < 300 else message[:300] + '…'
                 self.lines.put((f'失败：{message}', True))
-                done(None, message)
+                self.results.put((done, None, message))
         threading.Thread(target=work, daemon=True).start()
 
     def ensure_manager(self):
@@ -217,15 +296,18 @@ class Window:
             self.schedule(POLL_MS * 2)
             return
         self.busy = True
-        self.paint({'state': '检查中'}, None, pending=True)
 
         def done(data, error):
             self.busy = False
-            self.paint(data, error)
+            models = data or {}
+            self.apply.configure(state='normal')
+            self.paint(models.get('golden'), error)
+            for model, panel in self.aux.items():
+                panel.paint(models.get(model))
             self.schedule(POLL_MS)
-        self.run_remote('model_status', {}, done)
+        self.run_remote('models_status', {}, done)
 
-    def paint(self, data, error=None, pending=False):
+    def paint(self, data, error=None):
         state = (data or {}).get('state', '未知')
         label = STATE_TEXT.get(state, state)
         if (data or {}).get('state') == 'loading':
@@ -233,9 +315,7 @@ class Window:
             if isinstance(percent, (int, float)) and not isinstance(percent, bool):
                 label += f' {percent:.0f}%'
         self.state.configure(text=label)
-        if pending:
-            self.detail.configure(text='正在读取状态…', foreground='#555')
-        elif data:
+        if data:
             parts = []
             model = data.get('model')
             if model:
@@ -290,46 +370,59 @@ class Window:
                 pass
             self.after_id = None
 
-    def act(self, key):
+    def change(self, name, arguments, model, progress, success):
         if self.busy:
-            return
-        name, arguments = ACTIONS[key]
-        if key in ('stop', 'restart') and not messagebox.askokcancel(
-                '确认', '卸载后下一次请求需要重新加载模型，可能等待数十秒。继续吗？'):
-            return
-        self.busy = True
-        self.controls({'state': 'busy', 'loaded': True})
-        self.cancel_poll()
-        self.show({'start': '正在启动并等待模型就绪…', 'stop': '正在卸载模型…', 'restart': '正在重新加载模型…'}[key])
-
-        def done(data, error):
-            self.busy = False
-            if data:
-                self.show({'start': '模型已就绪，空闲计时开始',
-                           'stop': '模型已卸载，资源已释放',
-                           'restart': '模型已重新加载并接管'}[key])
-                self.paint(data)
-            self.schedule(1200)
-        self.run_remote(name, arguments, done)
-
-    def apply_idle(self):
-        try:
-            minutes = int(self.idle.get())
-        except ValueError:
-            messagebox.showerror('输入无效', '请输入 1～1440 之间的整数分钟')
-            return
-        if not 1 <= minutes <= 1440:
-            messagebox.showerror('输入无效', '请输入 1～1440 之间的整数分钟')
+            self.show('正在读取状态或执行操作，请稍后重试')
             return
         if not self.ensure_manager():
             return
-        seconds = minutes * 60
+        label = AUX_MODELS.get(model, 'Golden')
+        if model:
+            arguments = {**arguments, 'model': model}
+        self.busy = True
+        self.cancel_poll()
+        self.controls({})
+        self.apply.configure(state='disabled')
+        for panel in self.aux.values():
+            panel.controls(None)
+        self.show(f'{label} · {progress}')
 
         def done(data, error):
-            if data:
-                self.show(f"空闲回收已设为 {minutes} 分钟")
-                self.paint(data)
-        self.run_remote('model_configure', {'idle_seconds': seconds}, done)
+            self.busy = False
+            if data and data.get('state') == 'error':
+                self.show(f"{label} · {data.get('error') or '操作失败'}", True)
+            elif not error:
+                self.show(f'{label} · {success}')
+            # Configure may return settings alone. Always read fresh status for all models.
+            self.refresh()
+        self.run_remote(name, arguments, done)
+
+    def act(self, key, model=None):
+        name, arguments = ACTIONS[key]
+        label = AUX_MODELS.get(model, 'Golden')
+        if key in ('stop', 'restart') and not messagebox.askokcancel(
+                '确认', f'卸载 {label} 后下一次请求需要重新加载模型，可能等待数十秒。继续吗？'):
+            return
+        progress, success = {
+            'start': ('正在启动并等待模型就绪…', '模型已就绪'),
+            'stop': ('正在卸载模型…', '模型已卸载，资源已释放'),
+            'restart': ('正在重新加载模型…', '模型已重新加载并接管'),
+        }[key]
+        self.change(name, arguments, model, progress, success)
+
+    def apply_idle(self, model=None):
+        field = self.aux[model].idle if model else self.idle
+        value = field.get().strip()
+        if not value.isdecimal() or len(value) > 5:
+            seconds = -1
+        else:
+            seconds = int(value) * (1 if model else 60)
+        if seconds != 0 and not 30 <= seconds <= 86400:
+            limits = '30～86400 秒' if model else '1～1440 分钟'
+            messagebox.showerror('输入无效', f'请输入整数，范围为 {limits}，或输入 0 关闭回收')
+            return
+        success = f'空闲回收已设为 {value} {"秒" if model else "分钟"}' if seconds else '已关闭空闲回收'
+        self.change('model_configure', {'idle_seconds': seconds}, model, '正在应用设置…', success)
 
     def open_path(self, path):
         try:

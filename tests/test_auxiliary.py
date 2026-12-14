@@ -1,0 +1,218 @@
+import asyncio
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import httpx
+import pytest
+
+import auxiliary as aux
+
+
+@pytest.mark.parametrize('name', aux.PORT)
+def test_spawn_arguments(monkeypatch, name):
+    popen = Mock()
+    monkeypatch.setattr(aux.subprocess, 'Popen', popen)
+    monkeypatch.setattr(aux.subprocess, 'CREATE_NO_WINDOW', 0x08000000, raising=False)
+    monkeypatch.setattr(aux.Path, 'mkdir', Mock())
+    log = Mock()
+    from contextlib import nullcontext
+    opened = Mock(return_value=nullcontext(log))
+    monkeypatch.setattr(aux.Path, 'open', opened)
+    aux._spawn(name)
+    args, options = popen.call_args.args[0], popen.call_args.kwargs
+    assert options['stdout'] is log and options['stderr'] == aux.subprocess.STDOUT
+    if name == 'asr':
+        assert options['env']['ASR_PORT'] == '19081' and options['env']['ASR_BIND'] == '127.0.0.1'
+        assert args == [str(aux.ASR / 'runtime/Scripts/python.exe'), str(aux.SERVER)]
+        assert options['cwd'] == aux.ASR
+    else:
+        assert args[1:5] == ['--host', '127.0.0.1', '--port', '19082']
+        assert args[6] == str(aux.EMBED / 'weights/Qwen3-Embedding-0.6B-Q8_0.gguf')
+        assert '--embedding' in args and '--slots' in args and options['cwd'] == aux.EMBED
+
+
+def test_venv_child_requires_matching_launcher(monkeypatch):
+    child, launcher = Mock(), Mock()
+    child.parent.return_value = launcher
+    child.cmdline.return_value = launcher.cmdline.return_value = aux._command('asr')
+    launcher.exe.return_value = aux._command('asr')[0]
+    child.exe.return_value = 'D:/python/python.exe'
+    monkeypatch.setattr(aux.Path, 'read_text', Mock(return_value='home = D:/python'))
+    assert aux._matches(child, 'asr')
+    launcher.exe.return_value = 'D:/other/python.exe'
+    assert not aux._matches(child, 'asr')
+
+
+class Scheduler:
+    def __init__(self):
+        self.active = False
+        self.calls = []
+        self.error = None
+
+    async def status(self, name):
+        self.calls.append(('status', name))
+        return dict(state='offline', loaded=False, active=0, model=aux.MODEL[name], pid=123, error='private')
+
+    @asynccontextmanager
+    async def use(self, name):
+        self.calls.append(('use', name))
+        if self.error:
+            raise self.error
+        self.active = True
+        try:
+            yield
+        finally:
+            self.active = False
+
+
+@pytest.mark.parametrize('name', aux.PORT)
+def test_discovery_and_admission(name):
+    async def run():
+        scheduler = Scheduler()
+        app = aux.make_app(name, scheduler)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            health = (await client.get('/health')).json()
+            assert health['status'] == 'ok' and health['state'] == 'offline' and health['loaded'] is False
+            model = (await client.get('/v1/models')).json()['data'][0]
+            assert {'pid', 'error'}.isdisjoint(health.keys() | model.keys())
+            if name == 'asr':
+                assert model['id'] == 'qwen3-asr-1.7b'
+                assert health['max_seconds'] == 7200 and health['max_bytes'] == 536870912
+                assert health['device'] == 'cpu' and health['dtype'] == 'float32'
+            else:
+                assert model['id'] == 'text-embedding-qwen3-embedding-0.6b'
+                assert model['meta']['ftype'] == 'Q8_0'
+            assert (await client.post('/slots')).status_code == 404
+            assert (await client.get(aux.PATH[name])).status_code == 405
+            assert scheduler.calls == [('status', name)] * 2
+            for error, status in [(asyncio.QueueFull(), 429), (RuntimeError(), 503), (aux.HTTPException(429), 429)]:
+                scheduler.error = error
+                assert (await client.post(aux.PATH[name])).status_code == status
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('name,content_type,code', [
+    ('asr', 'multipart/form-data; boundary=abc', 200), ('embedding', 'application/json', 429),
+    ('embedding', 'application/json', 503)])
+def test_streams_both_ways(monkeypatch, name, content_type, code):
+    scheduler = Scheduler()
+    events = []
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'one'
+            assert events[-1]['body'] == b'one' and scheduler.active
+            yield b'two'
+
+    class Backend(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            assert request.headers['content-type'] == content_type
+            assert str(request.url) == aux._url(name) + aux.PATH[name] + '?a=1'
+            assert request.extensions['timeout']['read'] == (14400 if name == 'asr' else 3600)
+            assert not events
+            async for chunk in request.stream:
+                if chunk:
+                    events.append(chunk)
+            assert events == [b'first', b'last']
+            return httpx.Response(code, stream=Body(), headers={'Retry-After': '3'})
+
+    async def receive():
+        assert scheduler.active
+        return {'type': 'http.request', 'body': b'last' if events else b'first', 'more_body': not events}
+
+    async def send(message):
+        assert scheduler.active
+        events.append(message)
+
+    monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: Backend())
+    scope = dict(type='http', method='POST', path=aux.PATH[name], query_string=b'a=1',
+                 headers=[(b'content-type', content_type.encode())])
+    asyncio.run(aux.make_app(name, scheduler)(scope, receive, send))
+    assert events[2]['status'] == code and (b'retry-after', b'3') in events[2]['headers']
+    assert events[-2]['body'] == b'two' and not scheduler.active
+    assert scheduler.calls == [('use', name)]
+
+
+def test_disconnect_drains_under_lease(monkeypatch):
+    scheduler = Scheduler()
+    waiting, finish = asyncio.Event(), asyncio.Event()
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'first'
+            waiting.set()
+            await finish.wait()
+            assert scheduler.active
+            yield b'last'
+
+    async def send(message):
+        if message['type'] == 'http.response.body':
+            raise BrokenPipeError
+
+    async def receive():
+        return {'type': 'http.request', 'body': b'{}'}
+
+    async def run():
+        app = aux.make_app('embedding', scheduler)
+        scope = dict(type='http', method='POST', path='/v1/embeddings', headers=[], query_string=b'')
+        task = asyncio.create_task(app(scope, receive, send))
+        await asyncio.wait_for(waiting.wait(), 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert scheduler.active
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not scheduler.active
+
+    backend = httpx.MockTransport(lambda request: httpx.Response(200, stream=Body()))
+    monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: backend)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('name', aux.PORT)
+def test_adoption_busy_and_stop(monkeypatch, name):
+    proc = Mock(pid=123)
+    proc.exe.return_value = aux._command(name)[0]
+    proc.cmdline.return_value = aux._command(name)
+    proc.memory_info.return_value.rss = 128 * 2**20
+    listener = SimpleNamespace(pid=123, status='LISTEN', laddr=SimpleNamespace(ip=aux.HOST, port=aux.PORT[name]))
+    listeners = [listener]
+    monkeypatch.setattr(aux.psutil, 'Process', lambda pid: proc)
+    monkeypatch.setattr(aux.psutil, 'net_connections', lambda kind: listeners)
+    monkeypatch.setattr(aux.psutil, 'process_iter', lambda attrs: [])
+    monkeypatch.setattr(aux, '_spawn', Mock(side_effect=AssertionError))
+    proc.terminate.side_effect = listeners.clear
+    busy = True
+
+    def backend(request):
+        assert request.url.port == aux.PORT[name]
+        if request.url.path == '/health':
+            return httpx.Response(200, json=dict(status='ok', busy=busy, model=aux.MODEL[name]))
+        assert request.url.path == '/slots'
+        return httpx.Response(200, json=[dict(is_processing=busy)])
+
+    async def run():
+        nonlocal busy
+        workers = aux.Workers()
+        assert await workers.start(name) == dict(state='ready', loaded=True, active=1, pid=123,
+                                                ram_mib=128, model=aux.MODEL[name])
+        assert (await workers.stop(name))['active'] == 1
+        busy = None
+        assert (await workers.stop(name))['state'] == 'error'
+        busy = False
+        listener.laddr.ip = '0.0.0.0'
+        assert (await workers.stop(name))['state'] == 'error'
+        listener.laddr.ip = aux.HOST
+        proc.cmdline.return_value.append('--wrong')
+        assert (await workers.start(name))['state'] == 'error'
+        assert (await workers.stop(name))['state'] == 'error'
+        proc.cmdline.return_value.pop()
+        proc.terminate.assert_not_called()
+        assert (await workers.stop(name))['state'] == 'offline'
+        proc.terminate.assert_called_once()
+        await workers.close()
+
+    monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: httpx.MockTransport(backend))
+    asyncio.run(run())

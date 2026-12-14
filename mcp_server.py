@@ -1,4 +1,4 @@
-"""Authenticated Streamable HTTP MCP for one local Golden instance."""
+"""Authenticated Streamable HTTP MCP and local on-demand inference."""
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -15,7 +15,10 @@ if __name__ == '__main__' and sys.stdout is None:
     log_dir.mkdir(mode=0o700, exist_ok=True)
     sys.stderr = sys.stdout = (log_dir / 'manager.log').open('a', encoding='utf-8', buffering=1)
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from scheduler import Scheduler
+
+ModelName = Literal['golden', 'asr', 'embedding']
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
@@ -49,7 +52,12 @@ async def monitor(ctl):
             LOG.warning('Idle check deferred (%s)', type(exc).__name__)
 
 
-def create_app(ctl, token, hosts):
+def create_app(ctl, token, hosts, scheduler=None):
+    def pool():
+        if scheduler is None:
+            raise RuntimeError('辅助服务未启用')
+        return scheduler
+
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True,
                                          allowed_hosts=hosts, allowed_origins=[])
     mcp = FastMCP('Golden Local LLM', stateless_http=True, json_response=True, log_level='WARNING',
@@ -58,29 +66,46 @@ def create_app(ctl, token, hosts):
                       '只有用户明确要求时才调整共享配置、卸载或重启模型。'))
 
     @mcp.tool()
-    async def model_status() -> dict[str, Any]:
+    async def models_status() -> dict[str, Any]:
+        """查看所有模型、活动请求和空闲倒计时，不触发加载。"""
+        if scheduler is None:
+            return {'golden': await ctl.status()}
+        return await scheduler.all_status()
+
+    @mcp.tool()
+    async def model_status(model: ModelName = 'golden') -> dict[str, Any]:
         """查看引擎、当前模型、驻留量、请求数、空闲倒计时和 MCP 默认参数。不会唤醒模型。"""
-        return await ctl.status()
+        return await ctl.status() if model == 'golden' else await pool().status(model)
 
     @mcp.tool()
-    async def model_start() -> dict[str, Any]:
-        """按需启动 Golden，等待 ready 后返回。已加载时复用，并刷新空闲计时。"""
-        return await ctl.start()
+    async def model_start(model: ModelName = 'golden', bridge_pid: int | None = None) -> dict[str, Any]:
+        """预热指定模型，必要时等待另一组完成并卸载。bridge_pid 仅供本机桥接进程使用。"""
+        if scheduler is None and model == 'golden':
+            return await ctl.start()
+        return await pool().start(model, bridge_pid=bridge_pid)
 
     @mcp.tool()
-    async def model_stop() -> dict[str, Any]:
-        """卸载 Golden 释放模型资源，保留轻量 HTTP 服务供下次唤醒。忙时拒绝。"""
-        return await ctl.change()
+    async def model_stop(model: ModelName = 'golden') -> dict[str, Any]:
+        """释放指定模型，保留入口。忙时拒绝。"""
+        if scheduler is None and model == 'golden':
+            return await ctl.change()
+        return await pool().stop(model)
 
     @mcp.tool()
-    async def model_restart() -> dict[str, Any]:
-        """卸载再重新加载 Golden 预设，等待模型就绪。忙时拒绝。"""
-        return await ctl.change(restart=True)
+    async def model_restart(model: ModelName = 'golden') -> dict[str, Any]:
+        """重启指定模型。忙时拒绝。"""
+        if scheduler is None and model == 'golden':
+            return await ctl.change(restart=True)
+        return await pool().start(model, restart=True)
 
     @mcp.tool()
     async def model_configure(options: Sampling | None = None, idle_seconds: int | None = None,
-                              reset: bool = False) -> dict[str, Any]:
+                              reset: bool = False, model: ModelName = 'golden') -> dict[str, Any]:
         """查看或持久化所有 MCP 调用的默认参数。idle_seconds 为 30~86400，0 禁用。reset 先恢复默认。"""
+        if model != 'golden':
+            if options is not None:
+                raise ValueError('辅助服务仅支持空闲时间')
+            return pool().configure(model, idle_seconds, reset)
         return ctl.configure(options, idle_seconds, reset)
 
     @mcp.tool()
@@ -88,7 +113,10 @@ def create_app(ctl, token, hosts):
                          system: str = '', history: list[Message] | None = None,
                          options: Sampling | None = None) -> dict[str, Any]:
         """委派文本任务给本机子模型，自动加载并返回 answer、用量和截断标记。history 按时间排列，options 仅本次生效。"""
-        return await ctl.chat(prompt, system, history, options)
+        if scheduler is None:
+            return await ctl.chat(prompt, system, history, options)
+        async with scheduler.use('golden'):
+            return await ctl.chat(prompt, system, history, options)
 
     app = mcp.streamable_http_app()
     expected = ('Bearer ' + token).encode('ascii')
@@ -115,13 +143,15 @@ def create_app(ctl, token, hosts):
     @asynccontextmanager
     async def lifespan(application):
         async with sdk_lifespan(application):
-            task = asyncio.create_task(monitor(ctl))
+            task = asyncio.create_task(monitor(scheduler or ctl))
             try:
                 yield
             finally:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+                if scheduler is not None:
+                    await scheduler.workers.close()
                 await ctl.engine.close()
 
     app.router.lifespan_context = lifespan
@@ -132,6 +162,7 @@ def main():
     from golden_engine import Engine, MODEL
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--golden-only', action='store_true')
     args = parser.parse_args()
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -141,11 +172,36 @@ def main():
         sock.setblocking(False)
         ctl = Controller(Engine(), MODEL, RUNTIME / 'settings.json')
         hosts = [f'127.0.0.1:{args.port}', f'localhost:{args.port}']
-        app = create_app(ctl, get_token(RUNTIME), hosts)
+        from contextlib import ExitStack
+        lab = RUNTIME.parents[1] / 'local-llm-lab' / 'models'
+        enabled = not args.golden_only and args.port == 8765 and (lab / 'qwen3-asr-1.7b' / 'server.py').is_file()
+        scheduler, routes = None, {}
+        if enabled:
+            from auxiliary import Workers, make_app
+            scheduler = Scheduler(ctl, Workers(), RUNTIME / 'auxiliary.json')
+            routes = {18081: make_app('asr', scheduler), 18082: make_app('embedding', scheduler)}
+        management = create_app(ctl, get_token(RUNTIME), hosts, scheduler)
+
+        async def app(scope, receive, send):
+            if scope['type'] == 'lifespan':
+                target = management
+            else:
+                target = routes.get(scope['server'][1], management)
+            await target(scope, receive, send)
+
         print(f'MCP http://127.0.0.1:{args.port}/mcp', flush=True)
         config = uvicorn.Config(app, access_log=False, proxy_headers=False, workers=1,
                                 ws='none', timeout_graceful_shutdown=600)
-        uvicorn.Server(config).run(sockets=[sock])
+        with ExitStack() as stack:
+            sockets = [sock]
+            for port in routes:
+                public = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+                if os.name == 'nt':
+                    public.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                public.bind(('0.0.0.0', port))
+                public.setblocking(False)
+                sockets.append(public)
+            uvicorn.Server(config).run(sockets=sockets)
 
 
 if __name__ == '__main__':
