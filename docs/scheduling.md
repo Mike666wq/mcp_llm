@@ -119,6 +119,30 @@ D:\LLM\
 
 Open WebUI 等客户端只需把 Base URL 指向 `http://<本机局域网 IP>:18081/v1` 和 `http://<本机局域网 IP>:18082/v1`。
 
+## 5.1 经 mint 网关的远端工具
+
+Magpie 上的 `golden` MCP 入口（mint 上的 `mint_gateway.py` 监听 172.24.0.1:18765，由 `golden-mcp.service` 承载）通过受限 SSH 桥接到 Windows 管理器，提供与本机相同的七个工具。
+
+| 远端工具 | 说明 |
+| --- | --- |
+| `models_status()` | 返回三模型完整状态 |
+| `model_status(model)` | 单个模型状态，默认 `golden` |
+| `model_start(model)` | 预热指定模型；可能先卸载互斥组 |
+| `model_stop(model)` | 空闲时卸载指定模型 |
+| `model_restart(model)` | 卸载后重新加载 |
+| `model_configure(model, idle_seconds, reset, options)` | 修改空闲时间或 Golden 采样默认值 |
+| `model_chat(...)` | 原有委派接口，经 Magpie 本地组推理 |
+
+安全约束：
+
+- 模型名只接受 `golden`、`asr`、`embedding`。
+- `idle_seconds` 只接受整数 `0` 或 `30`～`86400`；布尔值会被拒绝。
+- `options` 只接受 `temperature`、`top_p`、`top_k`、`max_tokens`、`thinking`（布尔），且必须在各自取值范围内。
+- 请求包含未知字段时直接拒绝；桥接协议本身不接受任意命令。
+- Magpie 侧的工具可见性和授权由 `library.json` 的 `agents` 分配和网关密钥的 MCP 权限决定。示例部署里 `golden` 的 `agents` 为空，需要在 Magpie Library 中勾选对应 Agent 后 Hub 才会向它呈现这些工具。
+
+Magpie 把工具名缓存在 `mcp-hub-servers.json`，网关工具变化后该文件不会自动刷新。更新远端工具定义后，需要让 Magpie 重新探测或将该文件中的 `golden.tools` 更新为网关 `tools/list` 返回的名称与描述。
+
 ## 6. 控制台
 
 运行 `console.cmd` 打开本机图形界面。窗口标题为“本机模型控制台 · Golden Qwen4 / ASR / Embedding”。

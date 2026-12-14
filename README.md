@@ -98,7 +98,7 @@ curl --fail-with-body --no-buffer --max-time 300 \
 2. **等待就绪。** [mint 代理](mint_gateway.py) 通过受限 SSH 把请求交给 [Windows 入口](win_bridge.py)。管理器根据状态启动进程、激活预设或复用模型。并发请求共享同一把启动锁。
 3. **返回结果。** 管理器确认 `ready`、`loaded=true`、模型与预设匹配后，入口才向本机引擎提交推理。流式数据逐块返回。SSH 失败、模型不匹配或等待超时都会向调用方返回错误。
 
-**Hub 的三条路径有何区别？** `status` 只读状态，`start` 在就绪后结束，`chat` 会向 Magpie 发起一次普通推理请求。因此直接发 Chat 请求或委派任务时都可以省去预热步骤。
+**Hub 的工具和本机一致吗？** 经 mint 网关转发后，Hub 上同样提供全部七个工具：`models_status`、`model_status`、`model_start`、`model_stop`、`model_restart`、`model_configure` 和 `model_chat`。`model_status`、`model_start`、`model_stop`、`model_restart`、`model_configure` 的 `model` 可以取 `golden`、`asr` 或 `embedding`，默认 `golden`。桥接层只接受固定字段，并校验模型名、空闲秒数和采样参数范围；不在白名单内的操作或参数直接返回 400。是否有权调用这些工具有 Magpie 端的密钥权限决定。
 
 ## 空闲回收
 
@@ -107,7 +107,7 @@ curl --fail-with-body --no-buffer --max-time 300 \
 - **何时接管**　首次成功启动、预热或按需调用后，管理器开始计时。只查询状态不会接管手动加载的模型。
 - **何时延期**　本机 MCP 有排队任务、引擎正在推理或累计请求数发生变化时，管理器会保留模型。监控失败时推迟卸载。管理器看不到上游网关中尚未到达引擎的排队请求，空闲复核与卸载之间仍有短暂竞态。
 - **释放什么**　卸载后模型状态为 `unloaded`，轻量管理器和引擎 HTTP 服务仍可响应。关闭 Agent 不影响独立管理器的计时；关闭管理器本身则会停止自动回收。
-- **如何调整**　在本机调用 `model_configure`，传入 `{"idle_seconds":300}` 可以改为 5 分钟。可用范围为 30～86400 秒，`0` 关闭自动回收。远端 Hub 不提供此管理权限。
+- **如何调整**　调用 `model_configure`，传入 `{"idle_seconds":300}` 可以改为 5 分钟。可用范围为 30～86400 秒，`0` 关闭自动回收。本机 MCP、控制台和经 mint 网关的 Hub 都提供此能力，远端参数在同一份校验规则内。
 
 ### 实测样本
 
@@ -231,7 +231,7 @@ Get-Content .\.runtime\slender-8090.log -Tail 50 -Wait
 <details>
 <summary>没有 Magpie 时，通过独立 SSH 账号直连</summary>
 
-仅在需要直连本机 MCP 工具时使用。此模式需要独立授权的 Windows SSH 账号。mint 的受限密钥只能运行固定转发协议，无法执行 `mcp.cmd`。
+仅在需要直连本机 MCP 工具时使用。此模式需要独立授权的 Windows SSH 账号。mint 的受限密钥只能运行固定转发协议 `golden-bridge-v1`，不能执行 `mcp.cmd`；该协议现已支持全部七个模型工具的受限转发。
 
 在 Agent 所在设备的 `~/.ssh/config` 中设置别名，并按实际机器替换以下地址和用户名。
 
