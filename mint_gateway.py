@@ -24,6 +24,7 @@ GROUP = 'group/locl-qwen4'
 DEST = os.getenv('GOLDEN_SSH', 'golden-pc')
 LIMIT = 20 * 1024 * 1024
 PATHS = ('/v1/chat/completions', '/v1/responses', '/v1/messages', '/v1/completions')
+MODELS = ('golden', 'asr', 'embedding')
 
 
 def credential(name):
@@ -70,13 +71,29 @@ async def bridge(payload):
             await proc.wait()
 
 
-async def control(op):
+def check_model(model):
+    if model not in MODELS:
+        raise ValueError('model must be golden, asr or embedding')
+    return model
+
+
+async def control(op, model=None, idle_seconds=None, reset=False, options=None, any_state=False):
+    payload = {'op': op}
+    if model is not None:
+        payload['model'] = model
+    if op == 'configure':
+        if idle_seconds is not None:
+            payload['idle_seconds'] = idle_seconds
+        if reset:
+            payload['reset'] = True
+        if options is not None:
+            payload['options'] = options
     try:
-        async with bridge({'op': op}) as (status, mime, stdout):
+        async with bridge(payload) as (status, mime, stdout):
             if status != 200 or mime != 'application/json':
                 raise RuntimeError
             data = json.loads(await stdout.read())
-            if not isinstance(data, dict) or 'state' not in data:
+            if not isinstance(data, dict) or (not any_state and 'state' not in data):
                 raise RuntimeError
             return data
     except Exception:
@@ -155,14 +172,38 @@ def build(token):
                                                              allowed_hosts=[f'{BIND}:{PORT}']))
 
     @mcp.tool()
-    async def model_status() -> dict[str, Any]:
-        """查看 Windows Golden 是否就绪、内存和空闲倒计时。不会加载模型。"""
-        return await control('status')
+    async def models_status() -> dict[str, Any]:
+        """查看 Golden、ASR、Embedding 三个模型的状态、内存、活动请求和空闲倒计时。不会加载模型。"""
+        return await control('models', any_state=True)
 
     @mcp.tool()
-    async def model_start() -> dict[str, Any]:
-        """预热本地 Golden 并等待可用。普通 group/locl-qwen4 请求也会自动启动。"""
-        return await control('start')
+    async def model_status(model: str = 'golden') -> dict[str, Any]:
+        """查看单个模型状态：golden、asr 或 embedding。默认 golden。不会加载模型。"""
+        return await control('status', check_model(model))
+
+    @mcp.tool()
+    async def model_start(model: str = 'golden') -> dict[str, Any]:
+        """预热指定模型并等待可用。加载辅助模型前会先释放 Golden；普通 group/locl-qwen4 请求也会自动启动。"""
+        return await control('start', check_model(model))
+
+    @mcp.tool()
+    async def model_stop(model: str = 'golden') -> dict[str, Any]:
+        """在空闲时卸载指定模型，释放内存和显存。忙时拒绝。"""
+        return await control('stop', check_model(model))
+
+    @mcp.tool()
+    async def model_restart(model: str = 'golden') -> dict[str, Any]:
+        """卸载后重新加载指定模型。忙时拒绝。"""
+        return await control('restart', check_model(model))
+
+    @mcp.tool()
+    async def model_configure(model: str = 'golden', idle_seconds: int | None = None,
+                              reset: bool = False, options: dict[str, Any] | None = None
+                              ) -> dict[str, Any]:
+        """调整空闲回收时间或 Golden 的采样默认值。辅助模型只接受 idle_seconds。
+        idle_seconds 取 0 或 30~86400 秒，0 关闭定时回收；reset=true 先恢复默认值。"""
+        return await control('configure', check_model(model), idle_seconds, reset, options,
+                             any_state=True)
 
     @mcp.tool()
     async def model_chat(prompt: str, max_tokens: int = 2048, thinking: bool = False,

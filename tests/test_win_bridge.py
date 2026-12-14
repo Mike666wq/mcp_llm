@@ -247,3 +247,64 @@ class StartupTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ControlTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, ENV))
+        policy = self.enterContext(patch.object(bridge, 'POLICY'))
+        policy.read_text.return_value = POLICY
+        self.token = self.enterContext(patch.object(bridge, 'manager_token', return_value=TOKEN))
+        self.requests = []
+        self.rpc = {'jsonrpc': '2.0', 'id': 1, 'result': {'structuredContent': {'state': 'ready'}}}
+        real = httpx.Client
+        self.enterContext(patch.object(httpx, 'Client', side_effect=lambda **kw:
+                          real(transport=httpx.MockTransport(self.handle), **kw)))
+
+    def handle(self, request):
+        self.requests.append(request)
+        return httpx.Response(200, json=self.rpc)
+
+    def call(self, request, status=200):
+        out = Output()
+        bridge.run(io.BytesIO(bridge.encode(request) + bytes([10])), out)
+        head, body = out.getvalue().split(bytes([10]), 1)
+        self.assertEqual(json.loads(head)['status'], status, body[:200])
+        return body
+
+    def test_control_arguments_are_forwarded(self):
+        for op, request, tool, expected in (
+                ('models', {'op': 'models'}, 'models_status', {}),
+                ('stop', {'op': 'stop', 'model': 'asr'}, 'model_stop', {'model': 'asr'}),
+                ('restart', {'op': 'restart', 'model': 'embedding'}, 'model_restart',
+                 {'model': 'embedding'}),
+                ('configure', {'op': 'configure', 'model': 'asr', 'idle_seconds': 180},
+                 'model_configure', {'model': 'asr', 'idle_seconds': 180}),
+                ('configure', {'op': 'configure', 'model': 'golden', 'reset': True,
+                               'options': {'temperature': 0.2, 'thinking': True}},
+                 'model_configure', {'model': 'golden', 'reset': True,
+                                     'options': {'temperature': 0.2, 'thinking': True}})):
+            with self.subTest(op=op):
+                self.requests.clear()
+                self.call(request)
+                params = json.loads(self.requests[-1].content)['params']
+                self.assertEqual(params['name'], tool)
+                self.assertEqual(params['arguments'], expected)
+
+    def test_control_rejects_bad_arguments(self):
+        for request in ({'op': 'models', 'model': 'asr'}, {'op': 'models', 'x': 1},
+                        {'op': 'stop'}, {'op': 'stop', 'model': 'other'},
+                        {'op': 'stop', 'model': 'asr', 'x': 1},
+                        {'op': 'restart', 'model': None},
+                        {'op': 'configure'}, {'op': 'configure', 'model': 'asr'},
+                        {'op': 'configure', 'model': 'asr', 'idle_seconds': 5},
+                        {'op': 'configure', 'model': 'asr', 'idle_seconds': True},
+                        {'op': 'configure', 'model': 'asr', 'idle_seconds': None},
+                        {'op': 'configure', 'model': 'asr', 'options': {}},
+                        {'op': 'configure', 'model': 'asr', 'options': {'temperature': 9}},
+                        {'op': 'configure', 'model': 'asr', 'options': {'thinking': 1}},
+                        {'op': 'configure', 'model': 'asr', 'options': {'evil': 1}},
+                        {'op': 'configure', 'model': 'asr', 'reset': 'yes'}):
+            with self.subTest(request=request):
+                self.call(request, 400)
+        self.token.assert_not_called()

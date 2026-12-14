@@ -9,6 +9,11 @@ POLICY = ROOT / '.runtime' / 'bridge-policy.json'
 LIMIT = 20 * 1024 * 1024
 MODEL = 'Qwen4-35B-A3B'
 PATHS = {'/v1/chat/completions', '/v1/responses', '/v1/messages', '/v1/completions'}
+MODELS = ('golden', 'asr', 'embedding')
+TOOLS = {'status': 'model_status', 'models': 'models_status', 'start': 'model_start',
+         'stop': 'model_stop', 'restart': 'model_restart', 'configure': 'model_configure'}
+SAMPLING = {'temperature': (0, 2), 'top_p': (0, 1), 'top_k': (0, 512),
+            'max_tokens': (1, 16384), 'thinking': None}
 JSON = 'application/json'
 SSE = 'text/event-stream'
 
@@ -81,6 +86,51 @@ def check_text(value, depth=0, schema=False):
             check_text(item, depth + 1, key in ('parameters', 'input_schema', 'schema'))
 
 
+def valid_option(name, value):
+    if name == 'thinking':
+        return type(value) is bool
+    if type(value) is bool or type(value) not in (int, float):
+        return False
+    low, high = SAMPLING[name]
+    return low <= value <= high
+
+
+def check_control(op, request):
+    """Validate remote model control. Only fixed keys, types and ranges reach the manager."""
+    shape = {'models': {'op'}, 'status': {'op', 'model'}, 'start': {'op', 'model'},
+             'stop': {'op', 'model'}, 'restart': {'op', 'model'},
+             'configure': {'op', 'model', 'idle_seconds', 'reset', 'options'}}[op]
+    if not set(request) <= shape:
+        raise ValueError
+    arguments = {}
+    if op != 'models':
+        model = request.get('model')
+        if model not in MODELS:
+            raise ValueError
+        arguments['model'] = model
+    if op == 'configure':
+        if 'idle_seconds' in request:
+            idle = request['idle_seconds']
+            if type(idle) is not int or not (idle == 0 or 30 <= idle <= 86400):
+                raise ValueError
+            arguments['idle_seconds'] = idle
+        reset = request.get('reset', False)
+        if type(reset) is not bool:
+            raise ValueError
+        if reset:
+            arguments['reset'] = True
+        options = request.get('options')
+        if options is not None:
+            if (not isinstance(options, dict) or not options
+                    or not set(options) <= set(SAMPLING)
+                    or not all(valid_option(k, v) for k, v in options.items())):
+                raise ValueError
+            arguments['options'] = options
+        if not {'idle_seconds', 'reset', 'options'} & set(request):
+            raise ValueError
+    return arguments
+
+
 def read_request(stream):
     line = stream.readline(LIMIT + 1)
     if len(line) > LIMIT:
@@ -91,6 +141,9 @@ def read_request(stream):
     op = request.get('op')
     if op in ('status', 'start') and len(request) == 1:
         return op, None, None
+    if op in ('models', 'status', 'start', 'stop', 'restart', 'configure'):
+        arguments = check_control(op, request)
+        return op, arguments, None
     if op != 'infer' or set(request) != {'op', 'path', 'body'} or request['path'] not in PATHS:
         raise ValueError
     body = request['body']
@@ -135,18 +188,21 @@ def manager_token():
         kernel.CloseHandle(handle)
 
 
-def model_call(client, op):
+def model_call(client, op, arguments=None):
     token = manager_token()
     if not token or not token.isascii() or not token.isprintable() or ' ' in token:
         raise RuntimeError
+    if op == 'infer':
+        tool, params = 'model_start', {'bridge_pid': os.getpid()}
+    else:
+        tool, params = TOOLS[op], dict(arguments or {})
     # FastMCP here is stateless_http=True, json_response=True. Never install
     # Authorization on the client or forward MCP response headers/cookies.
     response = client.post('http://127.0.0.1:8765/mcp', headers={
         'Authorization': 'Bearer ' + token, 'Accept': JSON + ', ' + SSE,
         'MCP-Protocol-Version': '2025-06-18',
     }, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-             'params': {'name': 'model_status' if op == 'status' else 'model_start',
-                        'arguments': {'bridge_pid': os.getpid()} if op == 'infer' else {}}})
+             'params': {'name': tool, 'arguments': params}})
     response.raise_for_status()
     rpc = response.json()
     if rpc.get('jsonrpc') != '2.0' or rpc.get('id') != 1 or 'error' in rpc:
@@ -181,7 +237,7 @@ def run(stdin, stdout):
     if not authorized():
         return error(stdout, 403, 'Forbidden')
     try:
-        op, path, body = read_request(stdin)
+        op, detail, body = read_request(stdin)
     except OverflowError:
         return error(stdout, 413, 'Request too large')
     except (ValueError, TypeError, RecursionError, OSError):
@@ -191,7 +247,7 @@ def run(stdin, stdout):
     try:
         import httpx
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=960) as client:
-            data = model_call(client, op)
+            data = model_call(client, op, detail)
         if op != 'infer':
             payload = encode(data)
             committed = True
@@ -199,7 +255,7 @@ def run(stdin, stdout):
         if data.get('loaded') is not True or data.get('state') != 'ready' or data.get('model') != MODEL:
             return error(stdout, 503, 'Model unavailable')
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=960) as client:
-            with client.stream('POST', 'http://127.0.0.1:8090' + path, content=body,
+            with client.stream('POST', 'http://127.0.0.1:8090' + detail, content=body,
                                headers={'Content-Type': JSON, 'Accept-Encoding': 'identity'}) as response:
                 status = response.status_code
                 if not 200 <= status < 300:
