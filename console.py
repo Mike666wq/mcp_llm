@@ -158,23 +158,26 @@ class Window:
         self.after_id = None
         self.lines = queue.Queue()
         self.results = queue.Queue()
-        root.title('Golden Qwen4 · 本机控制台')
+        root.title('本机模型控制台 · Golden Qwen4 / ASR / Embedding')
         root.minsize(820, 600)
         width = min(1040, root.winfo_screenwidth() - 80)
         height = min(680, root.winfo_screenheight() - 120)
         root.geometry(f'{width}x{height}+40+40')
         root.protocol('WM_DELETE_WINDOW', self.close)
 
-        top = ttk.Frame(root, padding=(16, 14, 16, 6))
+        golden = ttk.LabelFrame(root, text='Golden Qwen4 · 大模型', padding=(2, 2, 2, 6))
+        golden.pack(fill='x', padx=12, pady=(10, 4))
+
+        top = ttk.Frame(golden, padding=(14, 12, 14, 6))
         top.pack(fill='x')
         self.state = ttk.Label(top, text='检查中…', font=('Segoe UI', 17, 'bold'))
         self.state.pack(side='left')
         self.detail = ttk.Label(top, text='', foreground='#555', justify='left')
         self.detail.pack(side='left', padx=(14, 0), fill='x', expand=True)
-        self.stats = ttk.Label(root, text='', foreground='#666', padding=(16, 0, 16, 4), justify='left')
+        self.stats = ttk.Label(golden, text='', foreground='#666', padding=(14, 0, 14, 4), justify='left')
         self.stats.pack(fill='x')
 
-        buttons = ttk.Frame(root, padding=(16, 4, 16, 4))
+        buttons = ttk.Frame(golden, padding=(14, 4, 14, 4))
         buttons.pack(fill='x')
         self.autoscroll = tk.BooleanVar(value=True)
         self.engine_log = tk.BooleanVar(value=True)
@@ -189,18 +192,21 @@ class Window:
         ttk.Button(buttons, text='打开日志目录',
                    command=lambda: self.open_path(ROOT / '.runtime')).pack(side='right')
 
-        idle = ttk.Frame(root, padding=(16, 4, 16, 8))
+        idle = ttk.Frame(golden, padding=(14, 4, 14, 4))
         idle.pack(fill='x')
         ttk.Label(idle, text='空闲回收（分钟，0 = 关闭）:').pack(side='left')
         self.idle = tk.StringVar(value=str(read_idle() // 60))
         ttk.Spinbox(idle, from_=0, to=1440, width=6, textvariable=self.idle).pack(side='left', padx=(8, 8))
         self.apply = ttk.Button(idle, text='应用', command=self.apply_idle)
         self.apply.pack(side='left')
-        ttk.Label(idle, text='辅助模型可填 0（关闭）或 30～86400 秒', foreground='#666').pack(side='right')
 
-        panels = ttk.Frame(root, padding=(12, 0, 12, 4))
+        panels = ttk.Frame(root, padding=(12, 4, 12, 4))
         panels.pack(fill='x')
-        self.aux = {model: AuxPanel(panels, model, self) for model in AUX_MODELS}
+        ttk.Label(panels, text='辅助模型（两者可同时运行，与大模型互斥）',
+                  foreground='#555').pack(anchor='w', padx=4, pady=(0, 2))
+        cards = ttk.Frame(panels)
+        cards.pack(fill='x')
+        self.aux = {model: AuxPanel(cards, model, self) for model in AUX_MODELS}
 
         self.action = ttk.Label(root, text='', padding=(16, 2, 16, 6), foreground='#2b6a4d')
         self.action.pack(fill='x')
