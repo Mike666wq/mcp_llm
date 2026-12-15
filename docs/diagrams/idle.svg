@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 510" width="1120" height="510" role="img" aria-labelledby="title desc">
-<title id="title">空闲计时与资源释放</title>
-<desc id="desc">模型由管理器接管后，每 5 秒检查一次。新请求会刷新空闲时间。空闲满 15 分钟后再次确认无任务，再卸载模型。下次推理会重新加载。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 630" width="1120" height="630" role="img" aria-labelledby="title desc">
+<title id="title">三个模型各自计时</title>
+<desc id="desc">Golden 默认 900 秒、ASR 180 秒、向量 3600 秒，各自独立计时。每次请求顺延所属模型，到期后复核无活动才卸载，管理器和 HTTP 入口继续运行。</desc>
 <defs>
 <marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
 <path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
@@ -8,42 +8,58 @@
 <marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
 <path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
 </marker>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#8e500f"/>
+</marker>
 </defs>
-<rect width="1120" height="510" rx="20" fill="#f4f8fc"/>
+<rect width="1120" height="630" rx="20" fill="#f4f8fc"/>
 <g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
 <rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
 <text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">03</text>
-<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">空闲计时与资源释放</text>
-<rect x="34" y="97" width="267" height="90" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
-<text x="167.5" y="138" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">已接管模型</text>
-<text x="167.5" y="166" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">调用或预热后开始管理</text>
-<rect x="414" y="97" width="292" height="90" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
-<text x="560" y="138" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">每 5 秒检查活动</text>
-<text x="560" y="166" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">本机队列与引擎请求计数</text>
-<rect x="820" y="97" width="267" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
-<text x="953.5" y="138" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">发现新任务</text>
-<text x="953.5" y="166" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">忙时保留模型，顺延回收</text>
-<path d="M301 142 H412" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M706 142 H818" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M954 187 V218 H680 V189" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M560 187 V271" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<text x="483" y="239" font-size="18" fill="#496079" font-weight="600" text-anchor="middle">无活动</text>
-<rect x="414" y="273" width="292" height="90" rx="14" fill="#fff1d6" stroke="#fff1d6" stroke-width="1.6"/>
-<text x="560" y="314" font-size="22" fill="#8e500f" font-weight="700" text-anchor="middle">空闲满 15 分钟？</text>
-<text x="560" y="342" font-size="18" fill="#8e500f" font-weight="500" text-anchor="middle">到期后再次核对忙闲状态</text>
-<path d="M414 318 H356 V170 H412" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<text x="280" y="244" font-size="18" fill="#496079" font-weight="650" text-anchor="middle">未到期</text>
-<path d="M706 318 H818" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
-<text x="762" y="302" font-size="18" fill="#006c61" font-weight="650" text-anchor="middle">仍空闲</text>
-<rect x="820" y="273" width="267" height="90" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
-<text x="953.5" y="314" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">卸载模型</text>
-<text x="953.5" y="342" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">释放模型内存与显存</text>
-<path d="M954 363 V420 H168 V367" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#g)"/>
-<rect x="34" y="273" width="267" height="92" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
-<text x="167.5" y="315" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">下一次推理</text>
-<text x="167.5" y="343" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">重新加载，等到就绪</text>
-<path d="M168 273 V189" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
-<text x="561" y="408" font-size="18" fill="#006c61" font-weight="650" text-anchor="middle">轻量管理器与 HTTP 服务继续运行</text>
-<text x="560" y="479" font-size="19" fill="#496079" font-weight="500" text-anchor="middle">监控失败时推迟卸载。将 idle_seconds 设为 0 可停用自动回收。</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">三个模型各自计时</text>
+<text x="30" y="86" font-size="17" fill="#496079" font-weight="500" text-anchor="start">空闲满各自阈值才卸载；每次请求都会顺延所属模型的计时</text>
+<text x="226" y="166" font-size="18" fill="#152e47" font-weight="700" text-anchor="end">Golden Qwen4</text>
+<text x="226" y="190" font-size="14" fill="#496079" font-weight="500" text-anchor="end">900 秒 = 15 分</text>
+<rect x="240" y="150" width="810" height="40" rx="10" fill="#e9eff6"/>
+<rect x="240" y="150" width="202.5" height="40" rx="10" fill="#fff1d6" stroke="#fff1d6" stroke-width="1.6"/>
+<text x="456.5" y="176" font-size="15" fill="#8e500f" font-weight="700" text-anchor="start">卸载</text>
+<circle cx="442.5" cy="170" r="6" fill="#8e500f"/>
+<text x="226" y="262" font-size="18" fill="#152e47" font-weight="700" text-anchor="end">Qwen3-ASR</text>
+<text x="226" y="286" font-size="14" fill="#496079" font-weight="500" text-anchor="end">180 秒 = 3 分</text>
+<rect x="240" y="246" width="810" height="40" rx="10" fill="#e9eff6"/>
+<rect x="240" y="246" width="40.5" height="40" rx="10" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="294.5" y="272" font-size="15" fill="#006c61" font-weight="700" text-anchor="start">卸载</text>
+<circle cx="280.5" cy="266" r="6" fill="#006c61"/>
+<text x="226" y="358" font-size="18" fill="#152e47" font-weight="700" text-anchor="end">Qwen3-Embedding</text>
+<text x="226" y="382" font-size="14" fill="#496079" font-weight="500" text-anchor="end">3600 秒 = 60 分</text>
+<rect x="240" y="342" width="810" height="40" rx="10" fill="#e9eff6"/>
+<rect x="240" y="342" width="810.0" height="40" rx="10" fill="#ece6fb" stroke="#ece6fb" stroke-width="1.6"/>
+<text x="1034.0" y="368" font-size="15" fill="#4b3392" font-weight="700" text-anchor="end">卸载</text>
+<circle cx="1050.0" cy="362" r="6" fill="#4b3392"/>
+<path d="M240 404 H1050" stroke="#cedbe6" stroke-width="2"/>
+<path d="M240.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="240.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">0 分</text>
+<path d="M375.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="375.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">10 分</text>
+<path d="M510.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="510.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">20 分</text>
+<path d="M645.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="645.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">30 分</text>
+<path d="M780.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="780.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">40 分</text>
+<path d="M915.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="915.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">50 分</text>
+<path d="M1050.0 404 V412" stroke="#cedbe6" stroke-width="2"/>
+<text x="1050.0" y="434" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">60 分</text>
+<text x="194" y="408" font-size="14" fill="#496079" font-weight="600" text-anchor="end">空闲</text>
+<text x="194" y="432" font-size="14" fill="#496079" font-weight="600" text-anchor="end">时长</text>
+<rect x="240" y="486" width="380" height="76" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="430.0" y="518.0" font-size="18" fill="#2352a2" font-weight="700" text-anchor="middle">每 5 秒检查一次</text>
+<text x="430.0" y="545.0" font-size="13" fill="#2352a2" font-weight="500" text-anchor="middle">有活动或排队就顺延</text>
+<rect x="644" y="486" width="406" height="76" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="847.0" y="518.0" font-size="18" fill="#006c61" font-weight="700" text-anchor="middle">到期后复核再卸载</text>
+<text x="847.0" y="545.0" font-size="13" fill="#006c61" font-weight="500" text-anchor="middle">监控失败则推迟，不误杀</text>
+<text x="30" y="604" font-size="16" fill="#496079" font-weight="500" text-anchor="start">idle_seconds 可设 0 或 30 至 86400 秒。设为 0 只停用定时回收，互斥切换仍然生效。</text>
+
 </g>
 </svg>

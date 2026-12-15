@@ -19,13 +19,15 @@
 
 调度规则、状态字段、实测数据和回退步骤详见 **[三模型按需调度](docs/scheduling.md)**。
 
+![辅助模型组内部可并行，Golden 与辅助组之间必须排空后切换：停止准入、等待排空、卸载对方、加载目标](docs/diagrams/switching.svg)
+
 ## Golden 接入
 
 **发起请求时加载 Golden Qwen4，空闲 15 分钟后自动释放内存和显存。** 普通客户端通过 Magpie 调用 OpenAI Chat API，Agent 还可以通过 MCP 查询状态、预热模型或委派任务。局域网设备沿用各自的网关凭据，只有网关主机需要 SSH 密钥。
 
 [三模型调度](docs/scheduling.md) · [快速接入](#快速接入) · [请求流程](#请求流程) · [空闲回收](#空闲回收) · [本机安装](#本机安装) · [网关部署与回滚](deploy/README.md) · [MIT 许可证](LICENSE)
 
-![普通客户端与 Agent 通过 Magpie 访问 Windows 上的 Golden Qwen4，只有 mint 持有受限 SSH 密钥](docs/diagrams/architecture.svg)
+![Magpie、Open WebUI 和其他局域网设备通过受限 SSH 或 HTTP 进入同一台 Windows。mcp_llm 管理器按端口区分 ASR、向量和 Golden，三个模型按需加载；ASR 与向量可以同时驻留，Golden 与它们互斥](docs/diagrams/architecture.svg)
 
 当前版本适配 **Golden Qwen4-35B-A3B + SlenderEngine**。示例部署中，Linux Mint 主机 `mint` 运行 [Magpie](https://github.com/yetone/magpie) 和转发服务，Windows 主机负责推理。只有一台 Windows 电脑时，也可以单独使用本机 MCP。
 
@@ -70,9 +72,15 @@ curl --fail-with-body --no-buffer --max-time 300 \
 
 | 工具 | 什么时候用 | 产生的操作 |
 | --- | --- | --- |
-| `golden__model_status` | 想知道模型是否已加载、机器还有多少内存 | 返回状态、资源与空闲倒计时，不加载模型 |
-| `golden__model_start` | 已知马上要跑一批任务 | 预先加载并等待就绪，已加载时刷新计时 |
+| `golden__models_status` | 想知道三个模型各自是否加载、占多少内存 | 一次返回 golden、asr、embedding 的状态，不加载模型 |
+| `golden__model_status` | 只关心某一个模型 | `model` 取 `golden`（默认）、`asr`、`embedding`，不加载模型 |
+| `golden__model_start` | 已知马上要跑一批任务 | 预热指定模型，已加载时刷新计时；可能先卸载互斥组 |
 | `golden__model_chat` | 主 Agent 希望把一项文本任务交给 Golden | 使用专用调用身份，经 Magpie 本地组推理并返回回答和用量 |
+| `golden__model_stop` | 想手动释放某个模型的资源 | 空闲时卸载；忙时拒绝 |
+| `golden__model_restart` | 模型状态异常需要重载 | 卸载后重新加载并等待就绪 |
+| `golden__model_configure` | 调整空闲回收时间或 Golden 采样默认值 | 辅助模型只接受 `idle_seconds`；`reset=true` 恢复默认 |
+
+远端工具和本机工具参数一致，例如 `golden__model_configure` 传入 `{"model": "asr", "idle_seconds": 180}`。参数会经过网关和 Windows 桥接两层校验，非法模型名或超范围数值直接返回错误。
 
 例如，主 Agent 可以调用 `golden__model_chat`，把采样参数直接放在顶层。
 
@@ -92,7 +100,7 @@ curl --fail-with-body --no-buffer --max-time 300 \
 
 ## 请求流程
 
-![普通 API 的三种处理路径。离线时启动引擎，已卸载时重新加载，就绪时直接复用，确认模型正确后才提交推理](docs/diagrams/request.svg)
+![请求按端口进入对应模型。只读查询直接返回不加载模型；已加载则转发；未加载先排空互斥组、卸载对方、加载目标模型，就绪后才提交推理](docs/diagrams/request.svg)
 
 1. **选择上游。** Magpie 将 `group/locl-qwen4` 路由到唯一成员 `asus-qwen4/Qwen4-35B-A3B`。示例部署没有配置云端回退。
 2. **等待就绪。** [mint 代理](mint_gateway.py) 通过受限 SSH 把请求交给 [Windows 入口](win_bridge.py)。管理器根据状态启动进程、激活预设或复用模型。并发请求共享同一把启动锁。
@@ -102,7 +110,7 @@ curl --fail-with-body --no-buffer --max-time 300 \
 
 ## 空闲回收
 
-![管理器每 5 秒检查活动。持续空闲满 15 分钟并复核后卸载模型，下次推理时重新加载](docs/diagrams/idle.svg)
+![三个模型各自独立计时：Golden 默认 900 秒、ASR 180 秒、向量 3600 秒。每次请求顺延所属模型，到期复核无活动才卸载](docs/diagrams/idle.svg)
 
 - **何时接管**　首次成功启动、预热或按需调用后，管理器开始计时。只查询状态不会接管手动加载的模型。
 - **何时延期**　本机 MCP 有排队任务、引擎正在推理或累计请求数发生变化时，管理器会保留模型。监控失败时推迟卸载。管理器看不到上游网关中尚未到达引擎的排队请求，空闲复核与卸载之间仍有短暂竞态。
@@ -160,7 +168,7 @@ python -m venv .venv
 
 双击 **`console.cmd`** 打开本机模型控制台，不经过任何 Agent。控制台分为 Golden Qwen4 和两个辅助模型三块；关闭窗口不影响后台调度。
 
-![本机控制台：顶部状态与资源，中间启停按钮和空闲回收设置，下方实时跟随引擎日志](docs/diagrams/console.svg)
+![本机模型控制台：Golden Qwen4 区域在上，ASR 与 Embedding 并排在下，三块各自显示状态、启停和空闲回收设置，底部实时跟随引擎日志](docs/diagrams/console.svg)
 
 | 区域 | 用途 |
 | --- | --- |
@@ -182,12 +190,13 @@ Get-Content .\.runtime\slender-8090.log -Tail 50 -Wait
 
 | 工具 | 操作 |
 | --- | --- |
-| `model_status` | 查询状态、活动请求、排队数、可用内存、显存指标及空闲倒计时 |
-| `model_start` | 启动或复用 Golden，等到就绪 |
+| `models_status` | 一次查询 golden、asr、embedding 三个模型的状态，不加载模型 |
+| `model_status` | 查询单个模型的状态、活动请求、排队数、可用内存、显存指标及空闲倒计时，默认 `golden` |
+| `model_start` | 启动或复用指定模型，等到就绪；可能先卸载互斥组 |
 | `model_chat` | 自动唤醒并委派文本任务，支持 `system`、`history` 和单次 `options` |
-| `model_configure` | 空参数查询，传参后持久化。`reset=true` 先恢复默认值，再应用传入项 |
-| `model_stop` | 空闲时卸载模型，保留轻量服务 |
-| `model_restart` | 卸载并重新加载预设，等待就绪 |
+| `model_configure` | 空参数查询，传参后持久化。`reset=true` 先恢复默认值，再应用传入项；辅助模型只接受 `idle_seconds` |
+| `model_stop` | 空闲时卸载指定模型，保留轻量服务 |
+| `model_restart` | 卸载并重新加载指定模型，等待就绪 |
 
 本机 `model_chat` 将生成参数放在 `options` 中。可选 `history` 是按时间排列的 `user` 和 `assistant` 文本消息，需由主 Agent 提供。单次参数不会覆盖共享默认值。
 

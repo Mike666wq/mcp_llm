@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 488" width="1120" height="488" role="img" aria-labelledby="title desc">
-<title id="title">普通 API 和 MCP 共用一台模型机</title>
-<desc id="desc">客户端连接 Magpie。子模型调用也经过本地模型组。只有 mint 使用受限 SSH 连接 Windows。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 656" width="1120" height="656" role="img" aria-labelledby="title desc">
+<title id="title">一台 Windows 承载三个模型</title>
+<desc id="desc">Magpie、Open WebUI 和其他设备分别通过受限 SSH 或 HTTP 进入同一台 Windows。mcp_llm 管理器按端口区分 ASR、向量和 Golden，三个模型按需加载。ASR 与向量可以同时驻留，Golden 与它们互斥。</desc>
 <defs>
 <marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
 <path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
@@ -8,49 +8,60 @@
 <marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
 <path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
 </marker>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#8e500f"/>
+</marker>
 </defs>
-<rect width="1120" height="488" rx="20" fill="#f4f8fc"/>
+<rect width="1120" height="656" rx="20" fill="#f4f8fc"/>
 <g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
 <rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
 <text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">01</text>
-<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">普通 API 和 MCP 共用一台模型机</text>
-<rect x="28" y="91" width="225" height="330" rx="14" fill="#eaf0f6" stroke="#e1e9f1" stroke-width="1.6"/>
-<rect x="300" y="91" width="467" height="330" rx="14" fill="#edf3ff" stroke="#d8e3fa" stroke-width="1.6"/>
-<rect x="870" y="91" width="222" height="330" rx="14" fill="#e7f6f2" stroke="#cfece4" stroke-width="1.6"/>
-<text x="140" y="129" font-size="22" fill="#496079" font-weight="700" text-anchor="middle">局域网设备</text>
-<text x="533" y="129" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">Linux Mint  ·  Magpie</text>
-<text x="981" y="129" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">Windows 模型机</text>
-<rect x="45" y="155" width="191" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
-<text x="140.5" y="196" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">普通客户端</text>
-<text x="140.5" y="224" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">Chat API</text>
-<rect x="45" y="305" width="191" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
-<text x="140.5" y="346" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">Agent</text>
-<text x="140.5" y="374" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">MCP 工具</text>
-<rect x="320" y="155" width="221" height="90" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
-<text x="430.5" y="196" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">本地模型组</text>
-<text x="430.5" y="224" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">group/locl-qwen4</text>
-<rect x="320" y="305" width="221" height="90" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
-<text x="430.5" y="346" font-size="22" fill="#2352a2" font-weight="700" text-anchor="middle">MCP Hub</text>
-<text x="430.5" y="374" font-size="18" fill="#2352a2" font-weight="500" text-anchor="middle">查询 / 预热 / 委派</text>
-<rect x="590" y="228" width="157" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
-<text x="668.5" y="269" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">mint 代理</text>
-<text x="668.5" y="297" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">请求转发</text>
-<rect x="884" y="155" width="194" height="90" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
-<text x="981" y="196" font-size="22" fill="#006c61" font-weight="700" text-anchor="middle">受限入口</text>
-<text x="981" y="224" font-size="18" fill="#006c61" font-weight="500" text-anchor="middle">本机管理器</text>
-<rect x="884" y="305" width="194" height="90" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
-<text x="981" y="346" font-size="22" fill="#152e47" font-weight="700" text-anchor="middle">Golden Qwen4</text>
-<text x="981" y="374" font-size="18" fill="#152e47" font-weight="500" text-anchor="middle">SlenderEngine</text>
-<path d="M236 200 H318" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M236 350 H318" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M541 200 H668 V226" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M541 350 H668 V320" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#b)"/>
-<path d="M408 305 V247" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
-<text x="456" y="282" font-size="18" fill="#006c61" font-weight="650" text-anchor="middle">委派</text>
-<text x="650" y="383" font-size="18" fill="#496079" font-weight="500" text-anchor="middle">查询或预热</text>
-<path d="M747 273 H819 V200 H882" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
-<text x="818" y="170" font-size="19" fill="#006c61" font-weight="700" text-anchor="middle">SSH</text>
-<path d="M981 245 V303" fill="none" stroke="#006c61" stroke-width="2.8" stroke-linejoin="round"  marker-end="url(#g)"/>
-<text x="560" y="461" font-size="20" fill="#496079" font-weight="500" text-anchor="middle">只有 mint 持有专用 SSH 密钥。客户端沿用各自的 Magpie 凭据。</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">一台 Windows 承载三个模型</text>
+<text x="30" y="86" font-size="17" fill="#496079" font-weight="500" text-anchor="start">所有推理在本机完成，外部只有两个 OpenAI 兼容入口和一个 MCP 管理口</text>
+<rect x="30" y="106" width="1060" height="112" rx="16" fill="#eef3f9" stroke="#c6d4e2" stroke-width="1.6" stroke-dasharray="8 6"/>
+<text x="48" y="132" font-size="15" fill="#496079" font-weight="700" text-anchor="start">mint · 192.168.31.60</text>
+<rect x="48" y="142" width="300" height="60" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="198.0" y="166.0" font-size="19" fill="#152e47" font-weight="700" text-anchor="middle">Magpie</text>
+<text x="198.0" y="193.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">对话、工具调用与本地模型组</text>
+<rect x="376" y="142" width="320" height="60" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="536.0" y="166.0" font-size="19" fill="#152e47" font-weight="700" text-anchor="middle">Open WebUI</text>
+<text x="536.0" y="193.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">语音输入与知识库检索</text>
+<rect x="724" y="142" width="340" height="60" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="894.0" y="166.0" font-size="19" fill="#152e47" font-weight="700" text-anchor="middle">其他局域网设备</text>
+<text x="894.0" y="193.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">直接调用 OpenAI 兼容接口</text>
+<path d="M198 202 V251" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<path d="M536 202 V251" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<path d="M894 202 V251" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<text x="206" y="232" font-size="13" fill="#496079" font-weight="600" text-anchor="start">受限 SSH</text>
+<text x="544" y="232" font-size="13" fill="#496079" font-weight="600" text-anchor="start">HTTP :18081 / :18082</text>
+<text x="902" y="232" font-size="13" fill="#496079" font-weight="600" text-anchor="start">HTTP :18081 / :18082</text>
+<rect x="30" y="258" width="1060" height="360" rx="16" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<text x="48" y="284" font-size="15" fill="#152e47" font-weight="700" text-anchor="start">Windows · 192.168.31.200</text>
+<rect x="60" y="298" width="1000" height="78" rx="14" fill="#e5edff" stroke="#e5edff" stroke-width="1.6"/>
+<text x="560.0" y="331.0" font-size="21" fill="#2352a2" font-weight="700" text-anchor="middle">mcp_llm 管理器</text>
+<text x="560.0" y="358.0" font-size="15" fill="#2352a2" font-weight="500" text-anchor="middle">统一调度 · 分组互斥 · 独立空闲回收 · 资源监控 · MCP 管理口 :8765</text>
+<path d="M226 376 V441" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<path d="M560 376 V441" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<path d="M894 376 V441" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<text x="226" y="414" font-size="14" fill="#496079" font-weight="700" text-anchor="middle">:18081</text>
+<text x="560" y="414" font-size="14" fill="#496079" font-weight="700" text-anchor="middle">:18082</text>
+<text x="894" y="414" font-size="14" fill="#496079" font-weight="700" text-anchor="middle">:8090</text>
+<rect x="60" y="443" width="330" height="150" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="225.0" y="512.0" font-size="20" fill="#006c61" font-weight="700" text-anchor="middle">Qwen3-ASR 1.7B</text>
+<text x="225.0" y="539.0" font-size="15" fill="#006c61" font-weight="500" text-anchor="middle">语音转写 · CPU FP32</text>
+<rect x="410" y="443" width="320" height="150" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="570.0" y="512.0" font-size="20" fill="#006c61" font-weight="700" text-anchor="middle">Qwen3-Embedding 0.6B</text>
+<text x="570.0" y="539.0" font-size="15" fill="#006c61" font-weight="500" text-anchor="middle">文本向量 · CPU Q8_0</text>
+<rect x="750" y="443" width="310" height="150" rx="14" fill="#fff1d6" stroke="#fff1d6" stroke-width="1.6"/>
+<text x="905.0" y="512.0" font-size="20" fill="#8e500f" font-weight="700" text-anchor="middle">Golden Qwen4 35B</text>
+<text x="905.0" y="539.0" font-size="15" fill="#8e500f" font-weight="500" text-anchor="middle">对话推理 · GPU + CPU</text>
+<text x="225" y="573" font-size="14" fill="#006c61" font-weight="500" text-anchor="middle">约 9 GiB 内存</text>
+<text x="570" y="573" font-size="14" fill="#006c61" font-weight="500" text-anchor="middle">约 1 GiB 内存</text>
+<text x="905" y="573" font-size="14" fill="#8e500f" font-weight="500" text-anchor="middle">约 30 GiB 内存</text>
+<path d="M60 600 V608 H730 V600" fill="none" stroke="#006c61" stroke-width="2.2"/>
+<text x="395" y="632" font-size="15" fill="#006c61" font-weight="700" text-anchor="middle">两者可以同时驻留</text>
+<path d="M750 600 V608 H1060 V600" fill="none" stroke="#8e500f" stroke-width="2.2"/>
+<text x="905" y="632" font-size="15" fill="#8e500f" font-weight="700" text-anchor="middle">与辅助模型互斥</text>
+
 </g>
 </svg>

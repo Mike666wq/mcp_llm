@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640" role="img" aria-labelledby="title desc">
+<title id="title">两组模型互斥切换</title>
+<desc id="desc">ASR 与向量同属辅助组，可以并行。请求 Golden 或请求辅助模型时，先停止准入、等待进行中的请求结束、卸载对方并确认释放，再加载目标模型。</desc>
+<defs>
+<marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
+</marker>
+<marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
+</marker>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#8e500f"/>
+</marker>
+</defs>
+<rect width="1120" height="640" rx="20" fill="#f4f8fc"/>
+<g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+<rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
+<text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">04</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">两组模型互斥切换</text>
+<text x="30" y="86" font-size="17" fill="#496079" font-weight="500" text-anchor="start">辅助组内部可并行，Golden 与辅助组之间必须排空后切换</text>
+<rect x="36" y="112" width="486" height="248" rx="16" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
+<text x="279" y="146" font-size="21" fill="#006c61" font-weight="700" text-anchor="middle">辅助模型组</text>
+<rect x="60" y="166" width="216" height="88" rx="14" fill="#fff" stroke="#bfe3d8" stroke-width="1.6"/>
+<text x="168.0" y="204.0" font-size="18" fill="#152e47" font-weight="700" text-anchor="middle">Qwen3-ASR</text>
+<text x="168.0" y="231.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">语音转写</text>
+<rect x="292" y="166" width="206" height="88" rx="14" fill="#fff" stroke="#bfe3d8" stroke-width="1.6"/>
+<text x="395.0" y="204.0" font-size="18" fill="#152e47" font-weight="700" text-anchor="middle">Embedding</text>
+<text x="395.0" y="231.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">文本向量</text>
+<text x="279" y="286" font-size="15" fill="#006c61" font-weight="600" text-anchor="middle">两个模型可以同时驻留</text>
+<text x="279" y="314" font-size="15" fill="#006c61" font-weight="600" text-anchor="middle">空闲计时互相独立</text>
+<text x="279" y="342" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">共用 18081 / 18082 两个入口</text>
+<rect x="598" y="112" width="486" height="248" rx="16" fill="#fff1d6" stroke="#fff1d6" stroke-width="1.6"/>
+<text x="841" y="146" font-size="21" fill="#8e500f" font-weight="700" text-anchor="middle">大模型组</text>
+<rect x="622" y="166" width="438" height="88" rx="14" fill="#fff" stroke="#eddcbb" stroke-width="1.6"/>
+<text x="841.0" y="204.0" font-size="18" fill="#152e47" font-weight="700" text-anchor="middle">Golden Qwen4 35B</text>
+<text x="841.0" y="231.0" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">对话与工具调用</text>
+<text x="841" y="286" font-size="15" fill="#8e500f" font-weight="600" text-anchor="middle">占用显存与大部分系统内存</text>
+<text x="841" y="314" font-size="15" fill="#8e500f" font-weight="600" text-anchor="middle">默认空闲 900 秒后卸载</text>
+<text x="841" y="342" font-size="14" fill="#496079" font-weight="500" text-anchor="middle">入口 8090，MCP 与 Magpie 不变</text>
+<path d="M524 200 H596" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<path d="M596 272 H524" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<text x="560" y="188" font-size="12" fill="#496079" font-weight="700" text-anchor="middle">请求 Golden</text>
+<text x="560" y="300" font-size="13" fill="#496079" font-weight="700" text-anchor="middle">请求辅助</text>
+<text x="560" y="246" font-size="16" fill="#8c2f2f" font-weight="700" text-anchor="middle">互斥</text>
+<text x="30" y="400" font-size="18" fill="#152e47" font-weight="700" text-anchor="start">切换时按顺序执行，不中途放行</text>
+<rect x="36" y="424" width="248" height="118" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<circle cx="70" cy="458" r="17" fill="#e5edff"/>
+<text x="70" y="464" font-size="16" fill="#2352a2" font-weight="700" text-anchor="middle">1</text>
+<text x="98" y="464" font-size="18" fill="#152e47" font-weight="700" text-anchor="start">停止准入</text>
+<text x="60" y="502" font-size="14" fill="#496079" font-weight="500" text-anchor="start">新请求排队，不丢弃</text>
+<path d="M284 483 H302" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<rect x="304" y="424" width="248" height="118" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<circle cx="338" cy="458" r="17" fill="#e5edff"/>
+<text x="338" y="464" font-size="16" fill="#2352a2" font-weight="700" text-anchor="middle">2</text>
+<text x="366" y="464" font-size="18" fill="#152e47" font-weight="700" text-anchor="start">等待排空</text>
+<text x="328" y="502" font-size="14" fill="#496079" font-weight="500" text-anchor="start">已接收的请求跑完</text>
+<path d="M552 483 H570" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<rect x="572" y="424" width="248" height="118" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<circle cx="606" cy="458" r="17" fill="#e5edff"/>
+<text x="606" y="464" font-size="16" fill="#2352a2" font-weight="700" text-anchor="middle">3</text>
+<text x="634" y="464" font-size="18" fill="#152e47" font-weight="700" text-anchor="start">卸载对方</text>
+<text x="596" y="502" font-size="14" fill="#496079" font-weight="500" text-anchor="start">确认内存与显存释放</text>
+<path d="M820 483 H838" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
+<rect x="840" y="424" width="248" height="118" rx="14" fill="#fff" stroke="#cedbe6" stroke-width="1.6"/>
+<circle cx="874" cy="458" r="17" fill="#e5edff"/>
+<text x="874" y="464" font-size="16" fill="#2352a2" font-weight="700" text-anchor="middle">4</text>
+<text x="902" y="464" font-size="18" fill="#152e47" font-weight="700" text-anchor="start">加载目标</text>
+<text x="864" y="502" font-size="14" fill="#496079" font-weight="500" text-anchor="start">等到 state 为 ready</text>
+<text x="30" y="584" font-size="16" fill="#496079" font-weight="500" text-anchor="start">整个切换与加载最多 600 秒。失败时保留入口并返回错误，调用方稍后重试即可。</text>
+<text x="30" y="614" font-size="16" fill="#496079" font-weight="500" text-anchor="start">管理器每 5 秒检查一次空闲状态，切换期间暂停回收，避免并发卸载。</text>
+
+</g>
+</svg>

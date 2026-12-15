@@ -2,6 +2,8 @@
 
 本页说明 `mcp_llm` 如何在同一台 Windows 机器上统一管理 Golden Qwen4、Qwen3-ASR 和 Qwen3-Embedding：入口在哪、请求怎样触发加载、模型何时互斥、空闲怎样回收，以及迁移和回退步骤。
 
+![一台 Windows 承载三个模型：Magpie、Open WebUI 和其他设备经受限 SSH 或 HTTP 进入，管理器按端口分发到三个后端](diagrams/architecture.svg)
+
 ## 1. 角色与端口
 
 | 组件 | 文件 | 监听 | 说明 |
@@ -44,6 +46,8 @@ D:\LLM\
 
 管理器启动后不会自动加载任何辅助模型，三者都处于未加载状态，直到收到对应推理请求。
 
+![请求进入后先判断只读查询还是推理；未加载时排空互斥组、卸载对方、加载目标，就绪后才转发](diagrams/request.svg)
+
 ## 3. 请求路径
 
 ### ASR 与 Embedding
@@ -66,6 +70,8 @@ D:\LLM\
 原有路径不变：Magpie → `mint_gateway.py` → 受限 SSH → `win_bridge.py` → 管理器 MCP → SlenderEngine。此外，本机 MCP 的 `model_chat`、控制台按钮也走管理器。
 
 `win_bridge.py` 发起 `model_start` 时会上报自己的进程号 `bridge_pid`，调度器记录该桥接进程为“占用中”。这样流式回复还在进行时，辅助模型请求不会提前卸载 Golden。桥接进程退出后占用自动失效。
+
+![辅助模型组内部可并行，Golden 与辅助组之间按停止准入、等待排空、卸载对方、加载目标四步切换](diagrams/switching.svg)
 
 ## 4. 调度规则
 
@@ -143,6 +149,8 @@ Magpie 上的 `golden` MCP 入口（mint 上的 `mint_gateway.py` 监听 172.24.
 
 Magpie 把工具名缓存在 `mcp-hub-servers.json`，网关工具变化后该文件不会自动刷新。更新远端工具定义后，需要让 Magpie 重新探测或将该文件中的 `golden.tools` 更新为网关 `tools/list` 返回的名称与描述。
 
+![三个模型各自计时：Golden 900 秒、ASR 180 秒、向量 3600 秒，到期复核无活动才卸载](diagrams/idle.svg)
+
 ## 6. 控制台
 
 运行 `console.cmd` 打开本机图形界面。窗口标题为“本机模型控制台 · Golden Qwen4 / ASR / Embedding”。
@@ -151,6 +159,8 @@ Magpie 把工具名缓存在 `mcp-hub-servers.json`，网关工具变化后该�
 - **辅助模型**：下方两张并排卡片，分别对应 ASR 和 Embedding。显示运行状态、空闲回收、内存、活动/排队/倒计时，并提供启动、卸载和秒级空闲时间设置。
 - 自动刷新不会覆盖正在编辑的输入框；有活动或排队请求时卸载按钮禁用。
 - 关闭控制台窗口不影响后台管理器和模型调度。
+
+![本机模型控制台分为 Golden Qwen4 和两个辅助模型三块](diagrams/console.svg)
 
 ## 7. 实测记录
 

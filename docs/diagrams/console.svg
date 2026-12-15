@@ -1,51 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 708" width="1120" height="708" role="img" aria-labelledby="title desc">
-<title id="title">Golden Qwen4 本机控制台</title>
-<desc id="desc">控制台窗口示意：顶部显示模型与资源状态，中间是启动、卸载、重载按钮和空闲回收设置，下方实时跟随引擎日志。</desc>
-<rect width="1120" height="708" rx="20" fill="#eef4f9"/>
-<g>
-<rect x="24" y="24" width="1072" height="660" rx="18" fill="#f6f9fc" stroke="#dde7f0" stroke-width="1.5"/>
-<rect x="40" y="40" width="1040" height="628" rx="14" fill="#ffffff" stroke="#d9e3ee" stroke-width="1.5"/>
-<text x="56" y="74" font-size="17" fill="#496079" font-weight="600" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">🪶  Golden Qwen4 · 本机控制台</text>
-<rect x="56" y="92" width="1008" height="54" rx="10" fill="#f8fbff" stroke="#e6eef7" stroke-width="1.5"/>
-<text x="72" y="128" font-size="30" fill="#152e47" font-weight="700" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">已就绪</text>
-<text x="212" y="128" font-size="17" fill="#496079" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">Qwen4-35B-A3B   驻留 12.1 GiB   显存 7162 / 8187 MiB   可用内存 5.9 GiB</text>
-<text x="72" y="172" font-size="16" fill="#5d6b7a" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">活动 0  ·  排队 0  ·  空闲 14 分 59 秒后回收</text>
-<rect x="56" y="192" width="132" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="122" y="215" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">启动 / 预热</text>
-<rect x="200" y="192" width="132" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="266" y="215" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">卸载释放</text>
-<rect x="344" y="192" width="132" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="410" y="215" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">重新加载</text>
-<rect x="488" y="192" width="96" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="536" y="215" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">刷新</text>
-<rect x="608" y="199" width="18" height="20" rx="3" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.5"/>
-<text x="634" y="215" font-size="16" fill="#496079" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">跟随引擎日志</text>
-<rect x="760" y="199" width="18" height="20" rx="3" fill="#2f6fd0" stroke="#2f6fd0" stroke-width="1.5"/>
-<text x="786" y="215" font-size="16" fill="#496079" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">自动滚动</text>
-<rect x="960" y="192" width="104" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="1012" y="215" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">打开日志目录</text>
-<text x="56" y="258" font-size="16" fill="#496079" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">空闲回收（分钟，0 = 关闭）:</text>
-<rect x="262" y="240" width="90" height="32" rx="7" fill="#ffffff" stroke="#cbd7e4" stroke-width="1.5"/>
-<text x="306" y="262" font-size="16" fill="#152e47" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">15</text>
-<rect x="292" y="244" width="18" height="24" rx="4" fill="#f3f6fa" stroke="#dde5ee" stroke-width="1.5"/>
-<text x="301" y="261" font-size="10" fill="#8794a3" font-weight="400" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">▲</text>
-<text x="301" y="276" font-size="10" fill="#8794a3" font-weight="400" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">▼</text>
-<rect x="364" y="240" width="84" height="34" rx="8" fill="#f7f9fc" stroke="#d5dee8" stroke-width="1.5"/>
-<text x="406" y="263" font-size="16" fill="#7d8896" font-weight="600" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei',sans-serif">应用</text>
-<text x="56" y="300" font-size="15" fill="#2b6a4d" font-weight="500" text-anchor="start" font-family="'Segoe UI','Microsoft YaHei',sans-serif">18:11:07   模型已就绪，空闲计时开始</text>
-<rect x="56" y="312" width="1008" height="340" rx="10" fill="#191c20" stroke="#0d1013" stroke-width="1.5"/>
-<text x="72" y="338" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] slenderengine: KV streaming: 4096 of 262144 cells per Q5A layer</text>
-<text x="72" y="364" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] slenderengine: GPU has 8.0 GiB VRAM (&lt;= 12 GB class)</text>
-<text x="72" y="390" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] slenderengine mtp: dense weights compacted 61.3 -> 32.6 MiB</text>
-<text x="72" y="416" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] mtp: loaded GGUF D:\LLM\Golden-Qwen4-8GB\Golden-Qwen4-35B-A3B-8GB-Q4.gguf</text>
-<text x="72" y="442" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] slab allocator: experts via mmap (--mmap-experts)</text>
-<text x="72" y="468" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] the GPU cache's fill and the RAM copy read through the mapping</text>
-<text x="72" y="494" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] expert cache auto: 2.95 GiB free, 1408 MiB reserved</text>
-<text x="72" y="520" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] 7 expert-pool workers + the host thread</text>
-<text x="72" y="546" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] token graph hit path: 913 resident experts, decided on the device</text>
-<text x="72" y="572" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] NVIDIA: prompt chunks stay at 16384</text>
-<text x="72" y="598" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] prefill: cpu share pinned, link 13.0 GB/s</text>
-<text x="72" y="624" font-size="13" fill="#c9d4e2" font-weight="400" text-anchor="start" font-family="Consolas,'Cascadia Mono',monospace">[engine] ready -- listening on 127.0.0.1:8090</text>
-<text x="1044" y="640" font-size="13" fill="#7f8b99" font-weight="400" text-anchor="end" font-family="'Segoe UI','Microsoft YaHei',sans-serif">实时日志 · 自动轮转到 20 MiB</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 724" width="1120" height="724" role="img" aria-labelledby="title desc">
+<title id="title">本机模型控制台</title>
+<desc id="desc">控制台分为 Golden Qwen4 和两个辅助模型三块。Golden 显示状态、资源、启停按钮和分钟级空闲回收；ASR 与 Embedding 并排显示状态、秒级空闲回收、内存和倒计时；下方实时跟随引擎日志。</desc>
+<defs>
+<marker id="b" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#496079"/>
+</marker>
+<marker id="g" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#006c61"/>
+</marker>
+<marker id="a" markerWidth="8" markerHeight="8" refX="7.2" refY="4" orient="auto" viewBox="0 0 8 8">
+<path d="M0 1 L7.5 4 L0 7 Z" fill="#8e500f"/>
+</marker>
+</defs>
+<rect width="1120" height="724" rx="20" fill="#f4f8fc"/>
+<g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif">
+<rect x="30" y="24" width="54" height="38" rx="10" fill="#152e47" stroke="#152e47" stroke-width="1.6"/>
+<text x="57" y="50" font-size="21" fill="#fff" font-weight="700" text-anchor="middle">05</text>
+<text x="104" y="51" font-size="26" fill="#152e47" font-weight="700" text-anchor="start">本机模型控制台</text>
+<text x="30" y="86" font-size="17" fill="#496079" font-weight="500" text-anchor="start">三个模型各有独立区域；关闭窗口不影响后台调度</text>
+<rect x="30" y="106" width="1060" height="596" rx="14" fill="#fff" stroke="#b9c9d8" stroke-width="1.6"/>
+<path d="M30 120 a14 14 0 0 1 14 -14 H1076 a14 14 0 0 1 14 14 V150 H30 Z" fill="#eef3f9" stroke="#b9c9d8" stroke-width="1.6"/>
+<text x="52" y="136" font-size="15" fill="#152e47" font-weight="600" text-anchor="start">本机模型控制台 · Golden Qwen4 / ASR / Embedding</text>
+<circle cx="1036" cy="128" r="6" fill="#e6a19c"/>
+<circle cx="1014" cy="128" r="6" fill="#e8cf9a"/>
+<circle cx="992" cy="128" r="6" fill="#a9d3ac"/>
+<rect x="48" y="164" width="1024" height="196" rx="12" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<rect x="66" y="156" width="176" height="22" fill="#fff"/>
+<text x="72" y="173" font-size="14" fill="#152e47" font-weight="700" text-anchor="start">Golden Qwen4 · 大模型</text>
+<text x="64" y="206" font-size="22" fill="#152e47" font-weight="700" text-anchor="start">服务未运行</text>
+<text x="196" y="205" font-size="14" fill="#496079" font-weight="500" text-anchor="start">可用内存 17.2 GiB</text>
+<text x="64" y="236" font-size="14" fill="#496079" font-weight="500" text-anchor="start">驻留 —   显存 2.2 / 8 GiB   活动 0 · 排队 0   空闲倒计时 —</text>
+<rect x="64" y="252" width="104" height="32" rx="8" fill="#e5edff" stroke="#e5edff" stroke-width="1.4"/>
+<text x="116" y="273" font-size="13" fill="#2352a2" font-weight="600" text-anchor="middle">启动 / 预热</text>
+<rect x="180" y="252" width="104" height="32" rx="8" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="232" y="273" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">卸载释放</text>
+<rect x="296" y="252" width="104" height="32" rx="8" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="348" y="273" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">重新加载</text>
+<rect x="412" y="252" width="104" height="32" rx="8" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="464" y="273" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">刷新</text>
+<rect x="536" y="258" width="13" height="13" rx="3" fill="#2352a2"/>
+<text x="556" y="271" font-size="13" fill="#496079" font-weight="500" text-anchor="start">跟随引擎日志</text>
+<rect x="668" y="258" width="13" height="13" rx="3" fill="#2352a2"/>
+<text x="688" y="271" font-size="13" fill="#496079" font-weight="500" text-anchor="start">自动滚动</text>
+<text x="64" y="322" font-size="14" fill="#496079" font-weight="500" text-anchor="start">空闲回收（分钟，0 = 关闭）</text>
+<rect x="272" y="304" width="82" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="313" y="323" font-size="14" fill="#152e47" font-weight="600" text-anchor="middle">15</text>
+<rect x="364" y="304" width="60" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="394" y="323" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">应用</text>
+<text x="48" y="390" font-size="13" fill="#496079" font-weight="500" text-anchor="start">辅助模型（可与 ASR、Embedding 同时运行，与大模型互斥）</text>
+<rect x="48" y="402" width="500" height="126" rx="12" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<rect x="62" y="394" width="86" height="20" fill="#fff"/>
+<text x="66" y="409" font-size="13" fill="#152e47" font-weight="700" text-anchor="start">ASR</text>
+<text x="66" y="438" font-size="16" fill="#006c61" font-weight="700" text-anchor="start">服务未运行</text>
+<text x="166" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 180 秒</text>
+<text x="66" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB   活动 0   排队 0   倒计时 —</text>
+<rect x="66" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="97" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">启动</text>
+<rect x="136" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="167" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">卸载</text>
+<text x="210" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
+<rect x="278" y="482" width="66" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="311" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">180</text>
+<rect x="354" y="482" width="56" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="382" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">应用</text>
+<rect x="572" y="402" width="500" height="126" rx="12" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<rect x="586" y="394" width="86" height="20" fill="#fff"/>
+<text x="590" y="409" font-size="13" fill="#152e47" font-weight="700" text-anchor="start">Embedding</text>
+<text x="590" y="438" font-size="16" fill="#006c61" font-weight="700" text-anchor="start">服务未运行</text>
+<text x="690" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 3600 秒</text>
+<text x="590" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB   活动 0   排队 0   倒计时 —</text>
+<rect x="590" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="621" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">启动</text>
+<rect x="660" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="691" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">卸载</text>
+<text x="734" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
+<rect x="802" y="482" width="66" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="835" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">3600</text>
+<rect x="878" y="482" width="56" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
+<text x="906" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">应用</text>
+<rect x="48" y="548" width="1024" height="136" rx="10" fill="#111315"/>
+<text x="66" y="578" font-size="13" fill="#8fb0a0" font-weight="500" text-anchor="start">12:46:02 已连接本机管理器，空闲策略生效</text>
+<text x="66" y="604" font-size="13" fill="#8fb0a0" font-weight="500" text-anchor="start">12:46:40 POST /v1/embeddings 200  embedding 0.09s</text>
+<text x="66" y="630" font-size="13" fill="#8fb0a0" font-weight="500" text-anchor="start">12:47:15 asr start  worker ready 9.1 GiB  14.5s</text>
+<text x="66" y="656" font-size="13" fill="#8fb0a0" font-weight="500" text-anchor="start">12:47:23 POST /v1/audio/transcriptions 200  3.9s</text>
+
 </g>
 </svg>
