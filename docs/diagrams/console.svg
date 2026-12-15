@@ -52,13 +52,13 @@
 <rect x="62" y="394" width="86" height="20" fill="#fff"/>
 <text x="66" y="409" font-size="13" fill="#152e47" font-weight="700" text-anchor="start">ASR</text>
 <text x="66" y="438" font-size="16" fill="#006c61" font-weight="700" text-anchor="start">服务未运行</text>
-<text x="166" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 180 秒</text>
-<text x="66" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB   活动 0   排队 0   倒计时 —</text>
+<text x="186" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 180 秒</text>
+<text x="66" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB · 活动 0 · 排队 0 · 倒计时 —</text>
 <rect x="66" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="97" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">启动</text>
 <rect x="136" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="167" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">卸载</text>
-<text x="210" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
+<text x="212" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
 <rect x="278" y="482" width="66" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="311" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">180</text>
 <rect x="354" y="482" width="56" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
@@ -67,13 +67,13 @@
 <rect x="586" y="394" width="86" height="20" fill="#fff"/>
 <text x="590" y="409" font-size="13" fill="#152e47" font-weight="700" text-anchor="start">Embedding</text>
 <text x="590" y="438" font-size="16" fill="#006c61" font-weight="700" text-anchor="start">服务未运行</text>
-<text x="690" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 3600 秒</text>
-<text x="590" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB   活动 0   排队 0   倒计时 —</text>
+<text x="710" y="437" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲回收 3600 秒</text>
+<text x="590" y="466" font-size="13" fill="#496079" font-weight="500" text-anchor="start">内存 0 MiB · 活动 0 · 排队 0 · 倒计时 —</text>
 <rect x="590" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="621" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">启动</text>
 <rect x="660" y="482" width="62" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="691" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">卸载</text>
-<text x="734" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
+<text x="736" y="501" font-size="13" fill="#496079" font-weight="500" text-anchor="start">空闲秒数</text>
 <rect x="802" y="482" width="66" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>
 <text x="835" y="501" font-size="13" fill="#152e47" font-weight="600" text-anchor="middle">3600</text>
 <rect x="878" y="482" width="56" height="28" rx="7" fill="#fff" stroke="#cedbe6" stroke-width="1.4"/>

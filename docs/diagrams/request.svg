@@ -57,7 +57,7 @@
 <rect x="832" y="500" width="220" height="88" rx="14" fill="#dbf5ed" stroke="#dbf5ed" stroke-width="1.6"/>
 <text x="942.0" y="538.0" font-size="19" fill="#006c61" font-weight="700" text-anchor="middle">回传结果</text>
 <text x="942.0" y="565.0" font-size="13" fill="#006c61" font-weight="500" text-anchor="middle">刷新该模型空闲计时</text>
-<path d="M814 294 H1076 V540 H1056" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#g)"/>
+<path d="M814 294 H1076 V544 H1054" fill="none" stroke="#496079" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#b)"/>
 <text x="36" y="546" font-size="16" fill="#496079" font-weight="500" text-anchor="start">等待期间新请求排队，不丢弃；超过上限返回 429。</text>
 <text x="36" y="576" font-size="16" fill="#496079" font-weight="500" text-anchor="start">每个模型等待中加执行中最多 8 个请求。切换与加载合计最多 600 秒。</text>
 <text x="36" y="606" font-size="16" fill="#496079" font-weight="500" text-anchor="start">流式回复经桥接逐块回传，客户端断开不会提前释放模型占用。</text>
