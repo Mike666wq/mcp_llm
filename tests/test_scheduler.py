@@ -25,12 +25,12 @@ def rig(tmp_path):
 def test_switch_waits_and_coexists(tmp_path):
     s, loaded, _ = rig(tmp_path)
     async def run():
-        async with s.use('asr'), s.use('embedding'):
+        async with s.use('asr'), s.use('embedding'), s.use('rerank'):
             with pytest.raises(RuntimeError):
                 await s.stop('asr')
             task = asyncio.create_task(s.start('golden'))
             await asyncio.sleep(0)
-            assert s.pending['golden'] == 1 and loaded == {'asr', 'embedding'}
+            assert s.pending['golden'] == 1 and loaded == {'asr', 'embedding', 'rerank'}
         await asyncio.wait_for(task, 2)
         assert loaded == {'golden'}
         await s.start('asr')
@@ -52,7 +52,7 @@ def test_idle_separate_and_persistent(tmp_path):
         clock[0] += 30
         await s.tick()
         assert loaded == {'embedding'}
-        assert rig(tmp_path)[0].idle == {'asr': 30, 'embedding': 0}
+        assert rig(tmp_path)[0].idle == {'asr': 30, 'embedding': 0, 'rerank': 1800}
     asyncio.run(run())
 
 

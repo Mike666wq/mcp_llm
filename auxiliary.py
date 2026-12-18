@@ -1,7 +1,9 @@
 """Local auxiliary workers and their independently mounted HTTP gateways."""
 import asyncio
+import ipaddress
 import os
 from pathlib import Path
+import secrets
 import ssl
 import subprocess
 import time
@@ -18,13 +20,18 @@ from starlette.routing import Route
 # Avoid reloading the Windows certificate store per forwarded request.
 _TLS = ssl.create_default_context()
 ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = Path(__file__).resolve().parent / '.runtime'
 ASR = ROOT / 'Qwen3-ASR-1.7B'
 SERVER = ROOT / 'local-llm-lab/models/qwen3-asr-1.7b/server.py'
 EMBED = ROOT / 'Qwen3-Embedding-0.6B'
+RERANK = ROOT / 'bge-reranker-base'
+RERANK_SERVER = RERANK / 'server.py'
+RERANK_KEY_FILE = RUNTIME / 'rerank-key'
+RERANK_CLIENTS_FILE = RUNTIME / 'rerank-clients'
 HOST = '127.0.0.1'
-PORT = {'asr': 19081, 'embedding': 19082}
-MODEL = {'asr': 'qwen3-asr-1.7b', 'embedding': 'text-embedding-qwen3-embedding-0.6b'}
-PATH = {'asr': '/v1/audio/transcriptions', 'embedding': '/v1/embeddings'}
+PORT = {'asr': 19081, 'embedding': 19082, 'rerank': 19083}
+MODEL = {'asr': 'qwen3-asr-1.7b', 'embedding': 'text-embedding-qwen3-embedding-0.6b', 'rerank': 'bge-reranker-base'}
+PATH = {'asr': '/v1/audio/transcriptions', 'embedding': '/v1/embeddings', 'rerank': '/v1/rerank'}
 
 
 def _url(name):
@@ -33,7 +40,9 @@ def _url(name):
 
 def _command(name):
     if name == 'asr':
-        return [str(ASR / 'runtime/Scripts/python.exe'), str(SERVER)]
+        return [str(ASR / 'runtime-gpu/Scripts/python.exe'), str(SERVER)]
+    if name == 'rerank':
+        return [str(RERANK / 'runtime/Scripts/python.exe'), str(RERANK_SERVER)]
     return [str(EMBED / 'runtime/b13267/llama-server.exe'), '--host', HOST,
             '--port', str(PORT[name]), '-m', str(EMBED / 'weights/Qwen3-Embedding-0.6B-Q8_0.gguf'),
             '-a', MODEL[name], '--embedding', '--pooling', 'last', '-ngl', '0', '-t', '4',
@@ -41,10 +50,14 @@ def _command(name):
 
 
 def _spawn(name):
-    data = ASR if name == 'asr' else EMBED
+    data = {'asr': ASR, 'rerank': RERANK}.get(name, EMBED)
     env = os.environ.copy()
     if name == 'asr':
-        env.update(ASR_BIND=HOST, ASR_PORT=str(PORT[name]), PYTHONUTF8='1')
+        env.update(ASR_BIND=HOST, ASR_PORT=str(PORT[name]), PYTHONUTF8='1', ASR_DEVICE='cuda')
+    elif name == 'rerank':
+        env.update(RERANK_HOST=HOST, RERANK_PORT=str(PORT[name]), PYTHONUTF8='1', RERANK_IDLE_SECONDS='0')
+        env.pop('RERANK_API_KEY', None)
+        env.pop('RERANK_ALLOW_NON_LOOPBACK', None)
     logs = data / 'logs'
     logs.mkdir(exist_ok=True)
     with (logs / f'worker-{time.time_ns()}.log').open('ab') as log:
@@ -62,7 +75,8 @@ def _matches(proc, name):
     if name == 'embedding':
         # Accept the original start.ps1 arguments and our explicit --slots.
         return Path(proc.exe()) == exe and args[1:] in (expected[1:], expected[1:-1])
-    if len(args) != 2 or Path(args[1]) != SERVER:
+    server = SERVER if name == 'asr' else RERANK_SERVER
+    if len(args) != 2 or Path(args[1]) != server:
         return False
     if Path(proc.exe()) == exe:
         return True
@@ -70,7 +84,7 @@ def _matches(proc, name):
     parent = proc.parent()
     if not parent or Path(parent.exe()) != exe or parent.cmdline() != args:
         return False
-    for line in (ASR / 'runtime/pyvenv.cfg').read_text('utf-8').splitlines():
+    for line in (Path(expected[0]).parents[1] / 'pyvenv.cfg').read_text('utf-8').splitlines():
         key, _, value = line.partition('=')
         if key.strip() == 'home':
             return Path(proc.exe()) == Path(value.strip()) / 'python.exe'
@@ -100,6 +114,8 @@ def _starting(name):
                 continue
             if name == 'asr' and proc.environ().get('ASR_PORT') != str(PORT[name]):
                 continue
+            if name == 'rerank' and proc.environ().get('RERANK_PORT') != str(PORT[name]):
+                continue
             return proc
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -120,16 +136,20 @@ async def _activity(client, name):
     data = health.raise_for_status().json()
     if not isinstance(data, dict) or data.get('status') != 'ok':
         raise RuntimeError('Invalid health response')
-    if name == 'asr':
+    if name in ('asr', 'rerank'):
+        label = 'ASR' if name == 'asr' else 'Reranker'
         if data.get('model') != MODEL[name] or type(data.get('busy')) is not bool:
-            raise RuntimeError('Invalid ASR status')
-        return int(data['busy'])
+            raise RuntimeError(f'Invalid {label} status')
+        device, dtype = data.get('device'), data.get('dtype')
+        if not isinstance(device, str) or not isinstance(dtype, str):
+            raise RuntimeError(f'Invalid {label} device status')
+        return int(data['busy']), device, dtype
     response = await client.get(_url(name) + '/slots', timeout=5)
     slots = response.raise_for_status().json()
     if not isinstance(slots, list) or not slots or any(
             not isinstance(s, dict) or type(s.get('is_processing')) is not bool for s in slots):
         raise RuntimeError('Invalid slot status')
-    return sum(s['is_processing'] for s in slots)
+    return sum(s['is_processing'] for s in slots), None, None
 
 
 _ERRORS = (OSError, psutil.Error, httpx.HTTPError, RuntimeError, ValueError, subprocess.SubprocessError)
@@ -146,7 +166,7 @@ class Workers:
         await self._client.aclose()
 
     async def _inspect(self, name):
-        info = dict(state='offline', loaded=False, active=0, pid=None, ram_mib=0, model=MODEL[name])
+        info = dict(state='offline', loaded=False, active=0, pid=None, ram_mib=0, model=MODEL[name], device=None, dtype=None)
         try:
             proc = await asyncio.to_thread(_owner, name)
             listening = proc is not None
@@ -160,9 +180,12 @@ class Workers:
                     return info, None
             info.update(pid=proc.pid, ram_mib=round(proc.memory_info().rss / 2**20, 1), state='starting')
             if listening:
-                active = await _activity(self._client, name)
-                if active is not None:
+                activity = await _activity(self._client, name)
+                if activity is not None:
+                    active, device, dtype = activity
                     info.update(state='ready', loaded=True, active=active)
+                    if device is not None:
+                        info.update(device=device, dtype=dtype)
             return info, proc
         except _ERRORS as exc:
             info.update(state='error', error=str(exc))
@@ -259,21 +282,87 @@ class _Relay:
             await error(request.scope, request.receive, emit)
 
 
+def _rerank_key():
+    if 'RERANK_API_KEY' in os.environ:
+        return os.environ['RERANK_API_KEY'].strip()
+    try:
+        return RERANK_KEY_FILE.read_text(encoding='ascii').strip()
+    except OSError:
+        return ''
+
+
+def _rerank_allowed(peer_ip):
+    if 'RERANK_ALLOWED_CLIENTS' in os.environ:
+        text = os.environ['RERANK_ALLOWED_CLIENTS']
+    else:
+        try:
+            text = RERANK_CLIENTS_FILE.read_text(encoding='utf-8')
+        except OSError:
+            text = ''
+    for item in text.replace('\n', ',').split(','):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            if peer_ip in ipaddress.ip_network(item, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _rerank_access_error(request):
+    peer = request.client.host if request.client else ''
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return 403, 'Forbidden client', {}
+    loopback = peer_ip.is_loopback
+    if not loopback and (not peer_ip.is_private or not _rerank_allowed(peer_ip)):
+        return 403, 'Client address is not allowed', {}
+    key = _rerank_key()
+    if key:
+        header = request.headers.get('authorization', '')
+        scheme, _, token = header.partition(' ')
+        if scheme.lower() != 'bearer' or not secrets.compare_digest(token.strip(), key):
+            return 401, 'Invalid or missing API key', {'WWW-Authenticate': 'Bearer'}
+    elif not loopback:
+        return 403, 'API key is required for non-loopback access', {}
+    return None
+
+
+def _guard_rerank(app):
+    async def guarded(scope, receive, send):
+        if scope['type'] == 'http':
+            error = _rerank_access_error(Request(scope))
+            if error is not None:
+                status, detail, headers = error
+                await JSONResponse({'detail': detail}, status, headers=headers)(scope, receive, send)
+                return
+        await app(scope, receive, send)
+    return guarded
+
+
 def make_app(name, scheduler):
     async def health(request):
         status = await scheduler.status(name)
         public = dict(status='error' if status['state'] == 'error' else 'ok', state=status['state'],
                       loaded=status['loaded'], model=MODEL[name], busy=bool(status['active']), active=status['active'])
         if name == 'asr':
-            public.update(device='cpu', dtype='float32', max_seconds=7200, max_bytes=512 * 1024**2)
+            public.update(device=status.get('device') or 'cuda', dtype=status.get('dtype') or 'bfloat16',
+                          max_seconds=7200, max_bytes=512 * 1024**2)
+        elif name == 'rerank':
+            public.update(device=status.get('device') or 'cuda', dtype=status.get('dtype') or 'float16')
         return JSONResponse(public)
 
     async def models(request):
         status = await scheduler.status(name)
-        model = dict(id=status.get('model') or MODEL[name], object='model', owned_by='Qwen')
+        model = dict(id=status.get('model') or MODEL[name], object='model',
+                     owned_by='BAAI' if name == 'rerank' else 'Qwen')
         if name == 'embedding':
             model['meta'] = {'ftype': 'Q8_0'}
         return JSONResponse({'object': 'list', 'data': [model]})
 
-    return Starlette(routes=[Route('/health', health), Route('/v1/models', models),
-                             Route(PATH[name], _Relay(name, scheduler), methods=['POST'])])
+    app = Starlette(routes=[Route('/health', health), Route('/v1/models', models),
+                            Route(PATH[name], _Relay(name, scheduler), methods=['POST'])])
+    return _guard_rerank(app) if name == 'rerank' else app

@@ -9,6 +9,14 @@ import pytest
 import auxiliary as aux
 
 
+@pytest.fixture(autouse=True)
+def isolate_rerank_access(monkeypatch, tmp_path):
+    monkeypatch.delenv('RERANK_API_KEY', raising=False)
+    monkeypatch.delenv('RERANK_ALLOWED_CLIENTS', raising=False)
+    monkeypatch.setattr(aux, 'RERANK_KEY_FILE', tmp_path / 'missing-key')
+    monkeypatch.setattr(aux, 'RERANK_CLIENTS_FILE', tmp_path / 'missing-clients')
+
+
 @pytest.mark.parametrize('name', aux.PORT)
 def test_spawn_arguments(monkeypatch, name):
     popen = Mock()
@@ -24,8 +32,14 @@ def test_spawn_arguments(monkeypatch, name):
     assert options['stdout'] is log and options['stderr'] == aux.subprocess.STDOUT
     if name == 'asr':
         assert options['env']['ASR_PORT'] == '19081' and options['env']['ASR_BIND'] == '127.0.0.1'
-        assert args == [str(aux.ASR / 'runtime/Scripts/python.exe'), str(aux.SERVER)]
+        assert options['env']['ASR_DEVICE'] == 'cuda'
+        assert args == [str(aux.ASR / 'runtime-gpu/Scripts/python.exe'), str(aux.SERVER)]
         assert options['cwd'] == aux.ASR
+    elif name == 'rerank':
+        assert options['env']['RERANK_PORT'] == '19083' and options['env']['RERANK_HOST'] == '127.0.0.1'
+        assert options['env']['RERANK_IDLE_SECONDS'] == '0' and 'RERANK_API_KEY' not in options['env']
+        assert args == [str(aux.RERANK / 'runtime/Scripts/python.exe'), str(aux.RERANK_SERVER)]
+        assert options['cwd'] == aux.RERANK
     else:
         assert args[1:5] == ['--host', '127.0.0.1', '--port', '19082']
         assert args[6] == str(aux.EMBED / 'weights/Qwen3-Embedding-0.6B-Q8_0.gguf')
@@ -79,7 +93,10 @@ def test_discovery_and_admission(name):
             if name == 'asr':
                 assert model['id'] == 'qwen3-asr-1.7b'
                 assert health['max_seconds'] == 7200 and health['max_bytes'] == 536870912
-                assert health['device'] == 'cpu' and health['dtype'] == 'float32'
+                assert health['device'] == 'cuda' and health['dtype'] == 'bfloat16'
+            elif name == 'rerank':
+                assert model['id'] == 'bge-reranker-base'
+                assert health['device'] == 'cuda' and health['dtype'] == 'float16'
             else:
                 assert model['id'] == 'text-embedding-qwen3-embedding-0.6b'
                 assert model['meta']['ftype'] == 'Q8_0'
@@ -94,7 +111,7 @@ def test_discovery_and_admission(name):
 
 @pytest.mark.parametrize('name,content_type,code', [
     ('asr', 'multipart/form-data; boundary=abc', 200), ('embedding', 'application/json', 429),
-    ('embedding', 'application/json', 503)])
+    ('embedding', 'application/json', 503), ('rerank', 'application/json', 200)])
 def test_streams_both_ways(monkeypatch, name, content_type, code):
     scheduler = Scheduler()
     events = []
@@ -127,7 +144,7 @@ def test_streams_both_ways(monkeypatch, name, content_type, code):
 
     monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: Backend())
     scope = dict(type='http', method='POST', path=aux.PATH[name], query_string=b'a=1',
-                 headers=[(b'content-type', content_type.encode())])
+                 headers=[(b'content-type', content_type.encode())], client=('127.0.0.1', 1234))
     asyncio.run(aux.make_app(name, scheduler)(scope, receive, send))
     assert events[2]['status'] == code and (b'retry-after', b'3') in events[2]['headers']
     assert events[-2]['body'] == b'two' and not scheduler.active
@@ -189,15 +206,21 @@ def test_adoption_busy_and_stop(monkeypatch, name):
     def backend(request):
         assert request.url.port == aux.PORT[name]
         if request.url.path == '/health':
-            return httpx.Response(200, json=dict(status='ok', busy=busy, model=aux.MODEL[name]))
+            body = dict(status='ok', busy=busy, model=aux.MODEL[name])
+            if name in ('asr', 'rerank'):
+                body.update(device='cuda', dtype='bfloat16' if name == 'asr' else 'float16')
+            return httpx.Response(200, json=body)
         assert request.url.path == '/slots'
         return httpx.Response(200, json=[dict(is_processing=busy)])
 
     async def run():
         nonlocal busy
         workers = aux.Workers()
-        assert await workers.start(name) == dict(state='ready', loaded=True, active=1, pid=123,
-                                                ram_mib=128, model=aux.MODEL[name])
+        expected = dict(state='ready', loaded=True, active=1, pid=123,
+                        ram_mib=128, model=aux.MODEL[name], device=None, dtype=None)
+        if name in ('asr', 'rerank'):
+            expected.update(device='cuda', dtype='bfloat16' if name == 'asr' else 'float16')
+        assert await workers.start(name) == expected
         assert (await workers.stop(name))['active'] == 1
         busy = None
         assert (await workers.stop(name))['state'] == 'error'
@@ -215,4 +238,41 @@ def test_adoption_busy_and_stop(monkeypatch, name):
         await workers.close()
 
     monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: httpx.MockTransport(backend))
+    asyncio.run(run())
+
+
+def test_rerank_access_controls(monkeypatch, tmp_path):
+    key_file = tmp_path / 'key'
+    key_file.write_text('test-secret\n', encoding='ascii')
+    clients = tmp_path / 'clients'
+    clients.write_text('10.0.0.5\n', encoding='utf-8')
+    monkeypatch.setattr(aux, 'RERANK_KEY_FILE', key_file)
+    monkeypatch.setattr(aux, 'RERANK_CLIENTS_FILE', clients)
+    scheduler = Scheduler()
+    app = aux.make_app('rerank', scheduler)
+
+    async def call(peer, headers=None, path='/health'):
+        sent = []
+
+        async def receive():
+            return {'type': 'http.request', 'body': b''}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {'type': 'http', 'method': 'GET', 'path': path, 'query_string': b'',
+                 'headers': headers or [], 'client': (peer, 1234) if peer else None}
+        await app(scope, receive, send)
+        return next(m['status'] for m in sent if m['type'] == 'http.response.start')
+
+    async def run():
+        good = [(b'authorization', b'Bearer test-secret')]
+        assert await call('10.0.0.5', good) == 200
+        assert await call('10.0.0.5', []) == 401
+        assert await call('10.0.0.5', [(b'authorization', b'Bearer wrong')]) == 401
+        assert await call('10.0.0.6', good) == 403
+        assert await call('8.8.8.8', good) == 403
+        assert await call('', good) == 403
+        assert await call('127.0.0.1', good) == 200
+
     asyncio.run(run())

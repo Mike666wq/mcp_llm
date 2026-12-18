@@ -24,7 +24,7 @@ GROUP = 'group/locl-qwen4'
 DEST = os.getenv('GOLDEN_SSH', 'golden-pc')
 LIMIT = 20 * 1024 * 1024
 PATHS = ('/v1/chat/completions', '/v1/responses', '/v1/messages', '/v1/completions')
-MODELS = ('golden', 'asr', 'embedding')
+MODELS = ('golden', 'asr', 'embedding', 'rerank')
 
 
 def credential(name):
@@ -73,7 +73,7 @@ async def bridge(payload):
 
 def check_model(model):
     if model not in MODELS:
-        raise ValueError('model must be golden, asr or embedding')
+        raise ValueError('model must be golden, asr, embedding or rerank')
     return model
 
 
@@ -178,7 +178,7 @@ def build(token):
 
     @mcp.tool()
     async def model_status(model: str = 'golden') -> dict[str, Any]:
-        """查看单个模型状态：golden、asr 或 embedding。默认 golden。不会加载模型。"""
+        """查看单个模型状态：golden、asr、embedding 或 rerank。默认 golden。不会加载模型。"""
         return await control('status', check_model(model))
 
     @mcp.tool()

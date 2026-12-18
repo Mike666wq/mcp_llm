@@ -26,7 +26,7 @@ ACTIONS = {
     'stop': ('model_stop', {}),
     'restart': ('model_restart', {}),
 }
-AUX_MODELS = {'asr': 'ASR', 'embedding': 'Embedding'}
+AUX_MODELS = {'asr': 'ASR', 'embedding': 'Embedding', 'rerank': 'Reranker'}
 STATE_TEXT = {
     'starting': '启动中', 'stopping': '停止中', 'error': '异常',
     'ready': '已就绪', 'loading': '加载中', 'unloading': '正在卸载', 'unloaded': '已卸载', 'offline': '服务未运行',
@@ -158,9 +158,9 @@ class Window:
         self.after_id = None
         self.lines = queue.Queue()
         self.results = queue.Queue()
-        root.title('本机模型控制台 · Golden Qwen4 / ASR / Embedding')
-        root.minsize(820, 600)
-        width = min(1040, root.winfo_screenwidth() - 80)
+        root.title('本机模型控制台 · Golden Qwen4 / ASR / Embedding / Reranker')
+        root.minsize(980, 600)
+        width = min(1200, root.winfo_screenwidth() - 80)
         height = min(680, root.winfo_screenheight() - 120)
         root.geometry(f'{width}x{height}+40+40')
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -202,7 +202,7 @@ class Window:
 
         panels = ttk.Frame(root, padding=(12, 4, 12, 4))
         panels.pack(fill='x')
-        ttk.Label(panels, text='辅助模型（两者可同时运行，与大模型互斥）',
+        ttk.Label(panels, text='辅助模型（可同时运行，与大模型互斥）',
                   foreground='#555').pack(anchor='w', padx=4, pady=(0, 2))
         cards = ttk.Frame(panels)
         cards.pack(fill='x')

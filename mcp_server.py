@@ -18,7 +18,7 @@ if __name__ == '__main__' and sys.stdout is None:
 from typing import Annotated, Any, Literal
 from scheduler import Scheduler
 
-ModelName = Literal['golden', 'asr', 'embedding']
+ModelName = Literal['golden', 'asr', 'embedding', 'rerank']
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
@@ -179,7 +179,8 @@ def main():
         if enabled:
             from auxiliary import Workers, make_app
             scheduler = Scheduler(ctl, Workers(), RUNTIME / 'auxiliary.json')
-            routes = {18081: make_app('asr', scheduler), 18082: make_app('embedding', scheduler)}
+            routes = {18081: make_app('asr', scheduler), 18082: make_app('embedding', scheduler),
+                      18083: make_app('rerank', scheduler)}
         management = create_app(ctl, get_token(RUNTIME), hosts, scheduler)
 
         async def app(scope, receive, send):
