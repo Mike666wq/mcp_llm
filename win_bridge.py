@@ -9,7 +9,7 @@ POLICY = ROOT / '.runtime' / 'bridge-policy.json'
 LIMIT = 20 * 1024 * 1024
 MODEL = 'Qwen4-35B-A3B'
 PATHS = {'/v1/chat/completions', '/v1/responses', '/v1/messages', '/v1/completions'}
-MODELS = ('golden', 'asr', 'embedding')
+MODELS = ('golden', 'asr', 'embedding', 'rerank')
 TOOLS = {'status': 'model_status', 'models': 'models_status', 'start': 'model_start',
          'stop': 'model_stop', 'restart': 'model_restart', 'configure': 'model_configure'}
 SAMPLING = {'temperature': (0, 2), 'top_p': (0, 1), 'top_k': (0, 512),

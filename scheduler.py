@@ -7,7 +7,7 @@ import time
 
 import psutil
 
-DEFAULTS = {'asr': 180, 'embedding': 3600}
+DEFAULTS = {'asr': 180, 'embedding': 3600, 'rerank': 1800}
 NAMES = ('golden', *DEFAULTS)
 
 

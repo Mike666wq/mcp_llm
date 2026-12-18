@@ -1,23 +1,24 @@
 # mcp_llm
 
-## Windows 三模型调度
+## Windows 四模型调度
 
-将 [local-llm-lab](https://github.com/Mike666wq/local-llm-lab) 和三个模型的数据目录放在本仓库旁，先按各模型的说明完成安装。ASR 脚本需支持 `ASR_PORT`。从独立部署迁移时，在没有推理任务时分别运行 ASR 目录的 `service.ps1 stop` 和向量目录的 `start.ps1 stop`，再启动本仓库的 `start.cmd`。更新已运行的管理器需在空闲时重启。打开 `console.cmd` 可查看三模型状态、内存、活动数、排队和回收倒计时。
+将 [local-llm-lab](https://github.com/Mike666wq/local-llm-lab) 和模型数据目录放在本仓库旁，先按各模型的说明完成安装。ASR 脚本需支持 `ASR_PORT`。从独立部署迁移时，在没有推理任务时分别运行 ASR 目录的 `service.ps1 stop` 和向量目录的 `start.ps1 stop`，再启动本仓库的 `start.cmd`。更新已运行的管理器需在空闲时重启。打开 `console.cmd` 可查看四模型状态、内存、活动数、排队和回收倒计时。
 
 | MCP 参数 `model` | 常驻入口 | 按需启动的后端 | 默认空闲回收 |
 | --- | --- | --- | --- |
 | `golden`（默认） | 原 MCP / Magpie 链路 | SlenderEngine 8090 | 900 秒 |
 | `asr` | `POST :18081/v1/audio/transcriptions` | `127.0.0.1:19081` | 180 秒 |
 | `embedding` | `POST :18082/v1/embeddings` | `127.0.0.1:19082` | 3600 秒 |
+| `rerank` | `POST :18083/v1/rerank` | `127.0.0.1:19083` | 1800 秒 |
 
-默认管理端口 8765 且检测到 `../local-llm-lab/models/qwen3-asr-1.7b/server.py` 时，两个推理入口自动监听 `0.0.0.0`，不限制来源，无鉴权。任何可达客户端都能触发模型切换。管理接口仍只监听本机并校验凭据。仅在可信网络启用。使用 `start.cmd --golden-only` 或非默认管理端口可关闭辅助入口。
+默认管理端口 8765 且检测到 `../local-llm-lab/models/qwen3-asr-1.7b/server.py` 时，ASR 与 Embedding 入口监听 `0.0.0.0:18081/18082`（无可信网络限制时不做来源限制、无鉴权）；Reranker 入口监听 `0.0.0.0:18083`，但只允许回环和 `.runtime/rerank-clients` 中的来源 IP，并要求请求携带与 `.runtime/rerank-key` 一致的独立 Bearer 密钥（`Authorization: Bearer <key>`）。密钥文件与来源列表不提交 Git、不回显。任意可达客户端都能触发 ASR/Embedding 模型切换；管理接口仍只监听本机并校验凭据。使用 `start.cmd --golden-only` 或非默认管理端口可关闭辅助入口。
 
 - `models_status()` 查询全部模型。`model_status`、`model_start`、`model_stop`、`model_restart`、`model_configure` 接受 `model` 参数。原来的无参调用继续控制 Golden。`model_configure(model="asr", idle_seconds=180)` 设置独立回收时间。允许 30 至 86400 秒，0 仅禁用定时回收，互斥切换仍生效。辅助设置保存于 `.runtime/auxiliary.json`。
-- 两个公开端口都支持 `GET /health` 和 `GET /v1/models`。`status=ok` 表示入口可用，`loaded` 表示权重是否就绪。查询不会唤醒模型。推理请求自动等待加载，长录音需留足客户端超时。
-- ASR 与向量可以同时驻留。Golden 和它们互斥。切换时等待已接收的请求结束、核实旧模型释放，再加载新组。等待准入和辅助启动合计最多 600 秒，繁忙或失败时请稍后重试。后台每 5 秒检查空闲状态。长录音期间若 Golden 排队，后来的新请求也会等待。
-- 通过管理器、控制台或原有 `win_bridge.py` 发起 Golden 请求。直接运行独立脚本或调用底层引擎启动接口会绕开调度。不要同时运行独立版和托管版。管理器重启可接管匹配的后端。若需回退，先在控制台卸载两个辅助模型，退出管理器，使用 `--golden-only` 后按原方式启动两个独立服务。
+- 三个辅助端口都支持 `GET /health` 和 `GET /v1/models`。`status=ok` 表示入口可用，`loaded` 表示权重是否就绪。查询不会唤醒模型。推理请求自动等待加载，长录音需留足客户端超时。Reranker 端口同样受来源 IP 与密钥保护。
+- ASR、向量与 Reranker 可以同时驻留。Golden 和它们互斥。切换时等待已接收的请求结束、核实旧模型释放，再加载新组。等待准入和辅助启动合计最多 600 秒，繁忙或失败时请稍后重试。后台每 5 秒检查空闲状态。长录音期间若 Golden 排队，后来的新请求也会等待。
+- 通过管理器、控制台或原有 `win_bridge.py` 发起 Golden 请求。直接运行独立脚本或调用底层引擎启动接口会绕开调度。不要同时运行独立版和托管版。管理器重启可接管匹配的后端。若需回退，先在控制台卸载辅助模型，退出管理器，使用 `--golden-only` 后按原方式启动独立服务。
 
-调度规则、状态字段、实测数据和回退步骤详见 **[三模型按需调度](docs/scheduling.md)**。
+调度规则、状态字段、实测数据和回退步骤详见 **[按需调度](docs/scheduling.md)**。
 
 ![辅助模型组内部可并行，Golden 与辅助组之间必须排空后切换：停止准入、等待排空、卸载对方、加载目标](docs/diagrams/switching.svg)
 
