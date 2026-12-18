@@ -202,19 +202,29 @@ def test_adoption_busy_and_stop(monkeypatch, name):
     monkeypatch.setattr(aux, '_spawn', Mock(side_effect=AssertionError))
     proc.terminate.side_effect = listeners.clear
     busy = True
+    loaded = True
 
     def backend(request):
+        nonlocal loaded
         assert request.url.port == aux.PORT[name]
+        if request.url.path == '/load' and name == 'rerank':
+            loaded = True
+            return httpx.Response(200, json=dict(status='ok', loaded=loaded))
+        if request.url.path == '/unload' and name == 'rerank':
+            loaded = False
+            return httpx.Response(200, json=dict(status='ok', loaded=loaded))
         if request.url.path == '/health':
             body = dict(status='ok', busy=busy, model=aux.MODEL[name])
             if name in ('asr', 'rerank'):
                 body.update(device='cuda', dtype='bfloat16' if name == 'asr' else 'float16')
+            if name == 'rerank':
+                body.update(loaded=loaded, control_api=1)
             return httpx.Response(200, json=body)
         assert request.url.path == '/slots'
         return httpx.Response(200, json=[dict(is_processing=busy)])
 
     async def run():
-        nonlocal busy
+        nonlocal busy, loaded
         workers = aux.Workers()
         expected = dict(state='ready', loaded=True, active=1, pid=123,
                         ram_mib=128, model=aux.MODEL[name], device=None, dtype=None)
@@ -233,8 +243,45 @@ def test_adoption_busy_and_stop(monkeypatch, name):
         assert (await workers.stop(name))['state'] == 'error'
         proc.cmdline.return_value.pop()
         proc.terminate.assert_not_called()
-        assert (await workers.stop(name))['state'] == 'offline'
-        proc.terminate.assert_called_once()
+        if name == 'rerank':
+            result = await workers.stop(name)
+            assert result['state'] == 'unloaded' and result['loaded'] is False
+            assert not proc.terminate.called
+            terminated = await workers.stop(name, terminate=True)
+            assert terminated['state'] == 'offline'
+            proc.terminate.assert_called_once()
+        else:
+            assert (await workers.stop(name))['state'] == 'offline'
+            proc.terminate.assert_called_once()
+        await workers.close()
+
+    monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: httpx.MockTransport(backend))
+    asyncio.run(run())
+
+
+def test_old_rerank_worker_not_adopted(monkeypatch):
+    proc = Mock(pid=654)
+    proc.exe.return_value = aux._command('rerank')[0]
+    proc.cmdline.return_value = aux._command('rerank')
+    proc.memory_info.return_value.rss = 128 * 2**20
+    listener = SimpleNamespace(pid=654, status='LISTEN', laddr=SimpleNamespace(ip=aux.HOST, port=aux.PORT['rerank']))
+    monkeypatch.setattr(aux.psutil, 'Process', lambda pid: proc)
+    monkeypatch.setattr(aux.psutil, 'net_connections', lambda kind: [listener])
+    monkeypatch.setattr(aux.psutil, 'process_iter', lambda attrs: [])
+    spawn = Mock(side_effect=AssertionError('old worker must not be replaced by spawn'))
+    monkeypatch.setattr(aux, '_spawn', spawn)
+
+    def backend(request):
+        assert request.url.path == '/health'
+        return httpx.Response(200, json=dict(status='ok', busy=False, model=aux.MODEL['rerank'],
+                                             loaded=True, device='cuda', dtype='float16'))
+
+    async def run():
+        workers = aux.Workers()
+        info = await workers.status('rerank')
+        assert info['state'] == 'error' and info['loaded'] is False
+        info = await workers.start('rerank')
+        assert info['state'] == 'error' and not spawn.called
         await workers.close()
 
     monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: httpx.MockTransport(backend))
@@ -251,7 +298,7 @@ def test_rerank_access_controls(monkeypatch, tmp_path):
     scheduler = Scheduler()
     app = aux.make_app('rerank', scheduler)
 
-    async def call(peer, headers=None, path='/health'):
+    async def call(peer, headers=None, path='/health', method='GET'):
         sent = []
 
         async def receive():
@@ -260,7 +307,7 @@ def test_rerank_access_controls(monkeypatch, tmp_path):
         async def send(message):
             sent.append(message)
 
-        scope = {'type': 'http', 'method': 'GET', 'path': path, 'query_string': b'',
+        scope = {'type': 'http', 'method': method, 'path': path, 'query_string': b'',
                  'headers': headers or [], 'client': (peer, 1234) if peer else None}
         await app(scope, receive, send)
         return next(m['status'] for m in sent if m['type'] == 'http.response.start')
@@ -274,5 +321,61 @@ def test_rerank_access_controls(monkeypatch, tmp_path):
         assert await call('8.8.8.8', good) == 403
         assert await call('', good) == 403
         assert await call('127.0.0.1', good) == 200
+        assert await call('10.0.0.5', good, '/load', 'POST') == 404
+        assert await call('10.0.0.5', good, '/unload', 'POST') == 404
+        assert await call('10.0.0.5', [], '/load', 'POST') == 401
+        assert await call('127.0.0.1', good, '/load', 'POST') == 404
 
+    asyncio.run(run())
+
+
+def test_rerank_warm_worker_reloads_without_spawn(monkeypatch):
+    proc = Mock(pid=321)
+    proc.exe.return_value = aux._command('rerank')[0]
+    proc.cmdline.return_value = aux._command('rerank')
+    proc.memory_info.return_value.rss = 256 * 2**20
+    listener = SimpleNamespace(pid=321, status='LISTEN', laddr=SimpleNamespace(ip=aux.HOST, port=aux.PORT['rerank']))
+    listeners = [listener]
+    proc.terminate.side_effect = listeners.clear
+    monkeypatch.setattr(aux.psutil, 'Process', lambda pid: proc)
+    monkeypatch.setattr(aux.psutil, 'net_connections', lambda kind: listeners)
+    monkeypatch.setattr(aux.psutil, 'process_iter', lambda attrs: [])
+    spawn = Mock(side_effect=AssertionError('warm worker must not spawn'))
+    monkeypatch.setattr(aux, '_spawn', spawn)
+    loaded = False
+    paths = []
+
+    def backend(request):
+        nonlocal loaded
+        paths.append(request.url.path)
+        if request.url.path == '/load':
+            loaded = True
+            return httpx.Response(200, json=dict(status='ok', loaded=True))
+        if request.url.path == '/unload':
+            loaded = False
+            return httpx.Response(200, json=dict(status='ok', loaded=False))
+        assert request.url.path == '/health'
+        return httpx.Response(200, json=dict(status='ok', busy=False, model=aux.MODEL['rerank'],
+                                             loaded=loaded, control_api=1, device='cuda', dtype='float16'))
+
+    async def run():
+        workers = aux.Workers()
+        status = await workers.status('rerank')
+        assert status['state'] == 'unloaded' and status['loaded'] is False
+        started = await workers.start('rerank')
+        assert started['state'] == 'ready' and started['loaded'] is True and started['active'] == 0
+        assert not spawn.called
+        assert '/load' in paths
+        unloaded = await workers.stop('rerank')
+        assert unloaded['state'] == 'unloaded' and unloaded['loaded'] is False
+        assert '/unload' in paths
+        assert not proc.terminate.called
+        again = await workers.start('rerank')
+        assert again['state'] == 'ready' and again['loaded'] is True
+        terminated = await workers.stop('rerank', terminate=True)
+        assert terminated['state'] == 'offline'
+        assert proc.terminate.called
+        await workers.close()
+
+    monkeypatch.setattr(httpx.AsyncClient, '_init_transport', lambda *a, **kw: httpx.MockTransport(backend))
     asyncio.run(run())
