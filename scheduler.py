@@ -83,17 +83,18 @@ class Scheduler:
                     break
             await asyncio.sleep(0.25)
         for n, state in zip(other, states):
-            if state['loaded']:
-                await self.unload(n)
-                if (await self.status(n))['state'] not in ('offline', 'unloaded'):
+            if state['loaded'] or (n == 'rerank' and state['state'] == 'unloaded'):
+                await self.unload(n, terminate=name == 'golden')
+                allowed = ('offline',) if name == 'golden' else ('offline', 'unloaded')
+                if (await self.status(n))['state'] not in allowed:
                     raise RuntimeError('未确认释放互斥模型')
 
-    async def unload(self, name):
+    async def unload(self, name, terminate=False):
         if name == 'golden':
             await self.ctl.change()
         else:
-            result = await self.workers.stop(name)
-            if result['state'] != 'offline':
+            result = await self.workers.stop(name, terminate=terminate)
+            if result['state'] not in ('offline', 'unloaded'):
                 raise RuntimeError('辅助模型仍在运行或状态异常')
 
     @asynccontextmanager
@@ -108,7 +109,7 @@ class Scheduler:
                 async with self.gate:
                     await self.drain(name)
                     if restart:
-                        await self.unload(name)
+                        await self.unload(name, terminate=True)
                     if name != 'golden':
                         info = await self.workers.start(name)
                         if info['state'] != 'ready' or not info['loaded']:

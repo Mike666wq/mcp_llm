@@ -143,13 +143,20 @@ async def _activity(client, name):
         device, dtype = data.get('device'), data.get('dtype')
         if not isinstance(device, str) or not isinstance(dtype, str):
             raise RuntimeError(f'Invalid {label} device status')
-        return int(data['busy']), device, dtype
+        loaded = True
+        if name == 'rerank':
+            if data.get('control_api') != 1:
+                raise RuntimeError('Incompatible Reranker worker control API')
+            if type(data.get('loaded')) is not bool:
+                raise RuntimeError('Invalid Reranker load status')
+            loaded = data['loaded']
+        return int(data['busy']), device, dtype, loaded
     response = await client.get(_url(name) + '/slots', timeout=5)
     slots = response.raise_for_status().json()
     if not isinstance(slots, list) or not slots or any(
             not isinstance(s, dict) or type(s.get('is_processing')) is not bool for s in slots):
         raise RuntimeError('Invalid slot status')
-    return sum(s['is_processing'] for s in slots), None, None
+    return sum(s['is_processing'] for s in slots), None, None, True
 
 
 _ERRORS = (OSError, psutil.Error, httpx.HTTPError, RuntimeError, ValueError, subprocess.SubprocessError)
@@ -182,8 +189,9 @@ class Workers:
             if listening:
                 activity = await _activity(self._client, name)
                 if activity is not None:
-                    active, device, dtype = activity
-                    info.update(state='ready', loaded=True, active=active)
+                    active, device, dtype, loaded = activity
+                    state = 'unloaded' if name == 'rerank' and not loaded else 'ready'
+                    info.update(state=state, loaded=loaded, active=active)
                     if device is not None:
                         info.update(device=device, dtype=dtype)
             return info, proc
@@ -202,21 +210,71 @@ class Workers:
                     self._children[name] = await asyncio.to_thread(_spawn, name)
                 except _ERRORS as exc:
                     return dict(info, state='error', error=str(exc))
+            elif name == 'rerank':
+                if info['state'] == 'ready' and info['loaded']:
+                    return info
+                if info['state'] not in ('starting', 'unloaded', 'ready'):
+                    return info
             elif info['state'] != 'starting':
                 return info
             deadline = time.monotonic() + 180
+            load_requested = False
             while time.monotonic() < deadline:
+                if name == 'rerank' and info['state'] == 'unloaded' and not load_requested:
+                    load_requested = True
+                    try:
+                        response = await self._client.post(_url(name) + '/load', timeout=120)
+                        response.raise_for_status()
+                    except _ERRORS as exc:
+                        return dict(info, state='error', error=str(exc))
+                    info = await self.status(name)
+                    if info['state'] == 'ready' and info['loaded']:
+                        return info
+                    continue
                 await asyncio.sleep(0.5)
                 info = await self.status(name)
                 if info['state'] == 'offline':
                     return dict(info, state='error', error='Worker exited during startup')
-                if info['state'] != 'starting':
+                if name == 'rerank':
+                    if info['state'] == 'ready' and info['loaded']:
+                        return info
+                    if info['state'] not in ('starting', 'unloaded', 'ready'):
+                        return info
+                elif info['state'] != 'starting':
                     return info
             return dict(info, state='error', error='Worker startup timed out')
 
-    async def stop(self, name):
+    async def stop(self, name, terminate=False):
         async with self._locks[name]:
             info, proc = await self._inspect(name)
+            if name == 'rerank':
+                if terminate:
+                    if info['state'] == 'offline':
+                        return info
+                    if info['state'] not in ('ready', 'unloaded') or info['active']:
+                        return info
+                    try:
+                        await asyncio.to_thread(_terminate, name, proc)
+                    except _ERRORS as exc:
+                        return dict(info, state='error', error=str(exc))
+                    self._children.pop(name, None)
+                    return await self.status(name)
+                if info['state'] == 'unloaded' and not info['loaded']:
+                    return info
+                if info['state'] != 'ready' or info['active']:
+                    return info
+                try:
+                    response = await self._client.post(_url(name) + '/unload', timeout=30)
+                    response.raise_for_status()
+                except _ERRORS as exc:
+                    return dict(info, state='error', error=str(exc))
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    info, _ = await self._inspect(name)
+                    if (info['state'] == 'unloaded' and not info['loaded']) or info['state'] in ('offline', 'error'):
+                        return info
+                    await asyncio.sleep(0.2)
+                return dict(info, state='error', error='Reranker unload timed out')
             if info['state'] != 'ready' or info['active']:
                 return info
             try:

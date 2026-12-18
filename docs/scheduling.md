@@ -89,7 +89,7 @@ D:\LLM\
 
 - **分组互斥**：Golden 与辅助模型组互斥；ASR、Embedding 与 Reranker 可以同时驻留。
 - **切换顺序**：先排空并卸载对方，确认释放后再启动本组。切换期间由一把门锁串行执行，新来的请求排队等待准入，不会饥饿。
-- **空闲计时**：各模型独立。Golden 默认 900 秒，ASR 默认 180 秒，Embedding 默认 3600 秒，Reranker 默认 1800 秒。配置范围为 30～86400 秒；设为 0 仅关闭定时回收，互斥切换和手动卸载仍然生效。Reranker 进程由管理器卸载并释放显存。
+- **空闲计时**：各模型独立。Golden 默认 900 秒，ASR 默认 180 秒，Embedding 默认 3600 秒，Reranker 默认 1800 秒。配置范围为 30～86400 秒；设为 0 仅关闭定时回收，互斥切换和手动卸载仍然生效。Reranker 空闲时调用 `POST /unload` 卸载权重并释放模型显存，但保留轻量 Python 进程（状态 `unloaded`、`loaded=false`），下次请求由 `POST /load` 只重载权重，避免重复承担约 6～7 秒的 torch/transformers 进程启动开销；进程仍驻留 CPU 内存，CUDA 上下文也可能残留少量显存。与 Golden 大模型互斥切换或显式重启时，管理器会直接终止 Reranker 进程以完全释放显存和内存，包括已经处于 `unloaded` 状态的预热进程；首次冷启动或管理器重启后的首次请求仍会完整启动进程。管理器通过 `/health` 的 `control_api=1` 校验 worker 兼容性，不会接管缺少该控制接口的旧进程。
 - **辅助模型配置持久化**：`model_configure(model="asr", idle_seconds=180)` 写入 `.runtime/auxiliary.json`。Golden 的空闲时间仍保存在原有的 `.runtime/settings.json`。
 - **进程接管**：管理器重启后，若后端进程仍匹配预期的可执行文件、命令行和监听端口，会被识别并接管；不需要重新加载权重。
 

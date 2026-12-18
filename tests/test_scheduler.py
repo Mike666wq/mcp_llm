@@ -14,7 +14,7 @@ def rig(tmp_path):
         assert not (name != 'golden' and 'golden' in loaded)
         loaded.add(name)
         return await status(name)
-    async def stop(name='golden'):
+    async def stop(name='golden', terminate=False):
         loaded.discard(name)
         return await status(name)
     ctl = Mock(start=start, change=stop, status=status, tick=AsyncMock())
@@ -81,3 +81,33 @@ def test_unknown_state_blocks_start(tmp_path):
     with pytest.raises(RuntimeError):
         asyncio.run(s.start('golden'))
     assert not loaded and not s.pending['golden']
+
+
+def test_golden_switch_terminates_warm_rerank(tmp_path):
+    clock = [0]
+    calls = []
+    rerank = {'state': 'unloaded', 'loaded': False, 'active': 0}
+
+    async def status(name='golden'):
+        if name == 'golden':
+            return {'state': 'offline', 'loaded': False, 'active': 0}
+        if name == 'rerank':
+            return dict(rerank)
+        return {'state': 'offline', 'loaded': False, 'active': 0}
+
+    async def worker_stop(name='golden', terminate=False):
+        calls.append((name, terminate))
+        if name == 'rerank' and terminate:
+            rerank.update(state='offline', loaded=False, active=0)
+        return await status(name)
+
+    ctl = Mock(status=status, tick=AsyncMock(), start=AsyncMock(return_value={'state': 'ready', 'loaded': True}), change=AsyncMock())
+    worker = Mock(start=AsyncMock(), stop=worker_stop, status=status)
+    s = Scheduler(ctl, worker, tmp_path / 'aux.json', lambda: clock[0])
+
+    async def run():
+        await s.start('golden')
+        assert calls == [('rerank', True)]
+        assert (await s.status('rerank'))['state'] == 'offline'
+
+    asyncio.run(run())
