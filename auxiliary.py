@@ -33,7 +33,7 @@ def _url(name):
 
 def _command(name):
     if name == 'asr':
-        return [str(ASR / 'runtime/Scripts/python.exe'), str(SERVER)]
+        return [str(ASR / 'runtime-gpu/Scripts/python.exe'), str(SERVER)]
     return [str(EMBED / 'runtime/b13267/llama-server.exe'), '--host', HOST,
             '--port', str(PORT[name]), '-m', str(EMBED / 'weights/Qwen3-Embedding-0.6B-Q8_0.gguf'),
             '-a', MODEL[name], '--embedding', '--pooling', 'last', '-ngl', '0', '-t', '4',
@@ -44,7 +44,7 @@ def _spawn(name):
     data = ASR if name == 'asr' else EMBED
     env = os.environ.copy()
     if name == 'asr':
-        env.update(ASR_BIND=HOST, ASR_PORT=str(PORT[name]), PYTHONUTF8='1')
+        env.update(ASR_BIND=HOST, ASR_PORT=str(PORT[name]), PYTHONUTF8='1', ASR_DEVICE='cuda')
     logs = data / 'logs'
     logs.mkdir(exist_ok=True)
     with (logs / f'worker-{time.time_ns()}.log').open('ab') as log:
@@ -70,7 +70,7 @@ def _matches(proc, name):
     parent = proc.parent()
     if not parent or Path(parent.exe()) != exe or parent.cmdline() != args:
         return False
-    for line in (ASR / 'runtime/pyvenv.cfg').read_text('utf-8').splitlines():
+    for line in (Path(expected[0]).parents[1] / 'pyvenv.cfg').read_text('utf-8').splitlines():
         key, _, value = line.partition('=')
         if key.strip() == 'home':
             return Path(proc.exe()) == Path(value.strip()) / 'python.exe'
@@ -123,13 +123,16 @@ async def _activity(client, name):
     if name == 'asr':
         if data.get('model') != MODEL[name] or type(data.get('busy')) is not bool:
             raise RuntimeError('Invalid ASR status')
-        return int(data['busy'])
+        device, dtype = data.get('device'), data.get('dtype')
+        if not isinstance(device, str) or not isinstance(dtype, str):
+            raise RuntimeError('Invalid ASR device status')
+        return int(data['busy']), device, dtype
     response = await client.get(_url(name) + '/slots', timeout=5)
     slots = response.raise_for_status().json()
     if not isinstance(slots, list) or not slots or any(
             not isinstance(s, dict) or type(s.get('is_processing')) is not bool for s in slots):
         raise RuntimeError('Invalid slot status')
-    return sum(s['is_processing'] for s in slots)
+    return sum(s['is_processing'] for s in slots), None, None
 
 
 _ERRORS = (OSError, psutil.Error, httpx.HTTPError, RuntimeError, ValueError, subprocess.SubprocessError)
@@ -146,7 +149,7 @@ class Workers:
         await self._client.aclose()
 
     async def _inspect(self, name):
-        info = dict(state='offline', loaded=False, active=0, pid=None, ram_mib=0, model=MODEL[name])
+        info = dict(state='offline', loaded=False, active=0, pid=None, ram_mib=0, model=MODEL[name], device=None, dtype=None)
         try:
             proc = await asyncio.to_thread(_owner, name)
             listening = proc is not None
@@ -160,9 +163,12 @@ class Workers:
                     return info, None
             info.update(pid=proc.pid, ram_mib=round(proc.memory_info().rss / 2**20, 1), state='starting')
             if listening:
-                active = await _activity(self._client, name)
-                if active is not None:
+                activity = await _activity(self._client, name)
+                if activity is not None:
+                    active, device, dtype = activity
                     info.update(state='ready', loaded=True, active=active)
+                    if device is not None:
+                        info.update(device=device, dtype=dtype)
             return info, proc
         except _ERRORS as exc:
             info.update(state='error', error=str(exc))
@@ -265,7 +271,8 @@ def make_app(name, scheduler):
         public = dict(status='error' if status['state'] == 'error' else 'ok', state=status['state'],
                       loaded=status['loaded'], model=MODEL[name], busy=bool(status['active']), active=status['active'])
         if name == 'asr':
-            public.update(device='cpu', dtype='float32', max_seconds=7200, max_bytes=512 * 1024**2)
+            public.update(device=status.get('device') or 'cuda', dtype=status.get('dtype') or 'bfloat16',
+                          max_seconds=7200, max_bytes=512 * 1024**2)
         return JSONResponse(public)
 
     async def models(request):

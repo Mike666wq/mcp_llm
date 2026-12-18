@@ -24,7 +24,8 @@ def test_spawn_arguments(monkeypatch, name):
     assert options['stdout'] is log and options['stderr'] == aux.subprocess.STDOUT
     if name == 'asr':
         assert options['env']['ASR_PORT'] == '19081' and options['env']['ASR_BIND'] == '127.0.0.1'
-        assert args == [str(aux.ASR / 'runtime/Scripts/python.exe'), str(aux.SERVER)]
+        assert options['env']['ASR_DEVICE'] == 'cuda'
+        assert args == [str(aux.ASR / 'runtime-gpu/Scripts/python.exe'), str(aux.SERVER)]
         assert options['cwd'] == aux.ASR
     else:
         assert args[1:5] == ['--host', '127.0.0.1', '--port', '19082']
@@ -79,7 +80,7 @@ def test_discovery_and_admission(name):
             if name == 'asr':
                 assert model['id'] == 'qwen3-asr-1.7b'
                 assert health['max_seconds'] == 7200 and health['max_bytes'] == 536870912
-                assert health['device'] == 'cpu' and health['dtype'] == 'float32'
+                assert health['device'] == 'cuda' and health['dtype'] == 'bfloat16'
             else:
                 assert model['id'] == 'text-embedding-qwen3-embedding-0.6b'
                 assert model['meta']['ftype'] == 'Q8_0'
@@ -189,15 +190,21 @@ def test_adoption_busy_and_stop(monkeypatch, name):
     def backend(request):
         assert request.url.port == aux.PORT[name]
         if request.url.path == '/health':
-            return httpx.Response(200, json=dict(status='ok', busy=busy, model=aux.MODEL[name]))
+            body = dict(status='ok', busy=busy, model=aux.MODEL[name])
+            if name == 'asr':
+                body.update(device='cuda', dtype='bfloat16')
+            return httpx.Response(200, json=body)
         assert request.url.path == '/slots'
         return httpx.Response(200, json=[dict(is_processing=busy)])
 
     async def run():
         nonlocal busy
         workers = aux.Workers()
-        assert await workers.start(name) == dict(state='ready', loaded=True, active=1, pid=123,
-                                                ram_mib=128, model=aux.MODEL[name])
+        expected = dict(state='ready', loaded=True, active=1, pid=123,
+                        ram_mib=128, model=aux.MODEL[name], device=None, dtype=None)
+        if name == 'asr':
+            expected.update(device='cuda', dtype='bfloat16')
+        assert await workers.start(name) == expected
         assert (await workers.stop(name))['active'] == 1
         busy = None
         assert (await workers.stop(name))['state'] == 'error'
